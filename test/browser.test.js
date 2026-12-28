@@ -1,0 +1,213 @@
+"use strict";
+/* Spielt die echte Seite in Chromium durch: Menüs, Klicks, Tasten, Speichern, Koop mit zwei Fenstern.
+   Anderer Browser: CHROME_PATH=/pfad/zu/chrome npm test. Ohne Browser werden die Tests übersprungen. */
+const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path"), { pathToFileURL } = require("node:url");
+const { startServer } = require("../server.js");
+
+const exe = process.env.CHROME_PATH || ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"].find(p => fs.existsSync(p));
+let chromium = null;
+try { ({ chromium } = require("playwright-core")); } catch { /* ohne Entwicklungspakete installiert */ }
+const skip = !chromium ? "playwright-core fehlt (npm ci)" : !exe ? "kein Chromium gefunden (CHROME_PATH setzen)" : false;
+
+let browser, app, base;
+test.before(async () => {
+  if (skip) return;
+  app = startServer({ port: 0, host: "127.0.0.1" }); await new Promise(r => app.server.once("listening", r));
+  base = `http://127.0.0.1:${app.server.address().port}/`;
+  browser = await chromium.launch({ executablePath: exe });
+});
+test.after(async () => { if (browser) await browser.close(); if (app) await app.close(); });
+
+// Jedes Fenster hat eigenen Speicher; Fehler der Seite sammelt page.errors
+async function open(t, url, hasTouch = false) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, hasTouch }); t.after(() => ctx.close());
+  const page = await ctx.newPage(); page.setDefaultTimeout(20000); page.errors = [];
+  page.on("pageerror", e => page.errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error") page.errors.push(m.text()); });
+  await page.goto(url);
+  return page;
+}
+// S, sim, net, view, me: Variablen des Spiels, in evaluate() direkt erreichbar
+const state = page => page.evaluate(() => ({ wave: S.wave, gold: S.players[me].gold, lives: S.lives, timer: S.timer, towers: S.towers.map(t => [t.type, t.x, t.y, t.lvl, t.owner]) }));
+
+// Erstes erlaubtes Feld, das im Bild liegt und das kein Bedienelement verdeckt
+async function free(page, type) {
+  const spot = await page.evaluate(type => {
+    const r = cv.getBoundingClientRect();
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const px = r.left + (x * view.s + view.ox) / view.dpr, py = r.top + (y * view.s + view.oy) / view.dpr;
+      if (document.elementFromPoint(px, py) === cv && !sim.checkBuild(me, type, x, y).err) return { x, y, px, py };
+    }
+    return null;
+  }, type);
+  assert.ok(spot, "kein freier Bauplatz gefunden"); return spot;
+}
+async function build(page, key, type) {
+  await page.keyboard.press(key);
+  const spot = await free(page, type);
+  await page.mouse.click(spot.px, spot.py);
+  await page.waitForFunction(({ x, y }) => S.towers.some(t => t.x === x && t.y === y), spot);
+  await page.keyboard.press("Escape");
+  return spot;
+}
+
+test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, async t => {
+  const page = await open(t, base);
+  await page.click('[data-diff="normal"]');
+  assert.ok(await page.isHidden("#menu"));
+  const fresh = await state(page);
+  assert.deepEqual([fresh.wave, fresh.gold, fresh.lives, fresh.towers], [0, 130, 20, []]);
+
+  const spot = await build(page, "Q", "pfeil");
+  assert.equal((await state(page)).gold, 115);
+  await page.mouse.click(spot.px, spot.py);                       // Turm auswählen
+  await page.click('#card button[aria-label="Aufwerten (U)"]');
+  await page.waitForFunction(() => S.towers[0].lvl === 1);
+
+  await page.keyboard.press("n");
+  await page.waitForFunction(() => S.wave === 1 && S.creeps.length > 0);
+  const tick = await page.evaluate(() => S.tick);
+  await page.waitForFunction(n => S.tick > n + 30, tick);          // die Schleife der Seite läuft von selbst
+  await page.keyboard.press("p");
+  assert.match(await page.textContent("#bPause"), /Weiter/);
+  const done = await page.evaluate(() => { for (let i = 0; i < 60 * 300 && S.timer === null; i++) sim.step(); return S.timer !== null; });   // Rest der Welle vorspulen
+  assert.ok(done, "Welle 1 endet nicht");
+
+  const before = await state(page);
+  await page.reload();
+  await page.click('[data-act="load"]');
+  const after = await state(page);
+  assert.equal(after.towers.length, 1);
+  assert.deepEqual([after.wave, after.gold, after.lives, after.towers], [before.wave, before.gold, before.lives, before.towers]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Ohne Server: index.html direkt geöffnet", { skip }, async t => {
+  const page = await open(t, pathToFileURL(path.join(__dirname, "../index.html")).href);
+  await page.click('[data-act="coop"]');
+  assert.match(await page.textContent("#sheet"), /Koop-Server/);
+  await page.click('[data-act="main"]'); await page.click('[data-diff="leicht"]');
+  await build(page, "Q", "pfeil");
+  assert.deepEqual(page.errors, []);
+});
+
+test("Koop: Einladungslink, bauen, Welle, neu laden", { skip }, async t => {
+  const a = await open(t, base);
+  await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
+  const link = await a.inputValue("#iLink");
+  const b = await open(t, link);
+  await b.fill("#iName", "Ben"); await b.click('[data-act="join"]');
+  await a.waitForFunction(() => document.querySelectorAll("#crew li").length === 2);
+  await a.click('[data-act="go"]');
+  for (const p of [a, b]) await p.waitForFunction(() => joined && S.players.length === 2 && document.getElementById("menu").hidden);
+
+  await build(a, "Q", "pfeil"); await build(b, "Q", "pfeil");
+  for (const p of [a, b]) {                                         // beide sehen beide Türme
+    await p.waitForFunction(() => S.towers.length === 2);
+    assert.deepEqual((await state(p)).towers.map(x => x[4]).sort(), [0, 1]);
+  }
+  await a.keyboard.press("n"); await b.keyboard.press("n");
+  for (const p of [a, b]) await p.waitForFunction(() => S.wave === 1 && S.creeps.length > 0);
+
+  await b.reload();                                                // Platz bleibt erhalten
+  await b.waitForFunction(() => joined && me === 1 && S.wave === 1 && S.towers.length === 2);
+  const tick = await b.evaluate(() => S.tick);
+  for (const p of [a, b]) await p.waitForFunction(n => S.tick > n + 90, tick);   // mindestens eine Prüfsumme später
+  for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
+});
+
+// Startet eine Koop-Partie mit zwei Fenstern; der zweite Kontext kann ein Touch-Gerät sein
+async function coop(t, touch = false) {
+  const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
+  const link = await a.inputValue("#iLink"), b = await open(t, link, touch), room = app.rooms.get(new URL(link).searchParams.get("raum"));
+  await b.fill("#iName", "Ben"); await b.click('[data-act="join"]'); await a.waitForFunction(() => document.querySelectorAll("#crew li").length === 2);
+  await a.click('[data-act="go"]'); for (const p of [a, b]) await p.waitForFunction(() => joined && document.getElementById("menu").hidden);
+  return { a, b, room };
+}
+const camera = p => p.evaluate(() => ({ ...cam }));
+
+test("Koop: Karte verschieben, zoomen, Übersichtskarte", { skip }, async t => {
+  const { a, b } = await coop(t), start = await camera(a);
+  assert.ok((await camera(b)).x > start.x, "jeder beginnt im eigenen Gebiet");
+  await a.keyboard.down("ArrowRight"); await a.waitForFunction(x => cam.x > x + 1, start.x); await a.keyboard.up("ArrowRight");
+  const stop = (await camera(a)).x; await a.waitForTimeout(200); assert.equal((await camera(a)).x, stop);
+  await a.keyboard.press("h"); assert.deepEqual(await camera(a), start);
+  // Mausrad: Das Feld unter dem Zeiger bleibt stehen
+  const at = () => a.evaluate(() => cellAt({ clientX: 500, clientY: 350 })); await a.mouse.move(500, 350); const field = await at();
+  await a.mouse.wheel(0, -100); await a.waitForFunction(() => cam.z === 3); const same = await at(); assert.ok(Math.abs(same.x - field.x) < 0.01 && Math.abs(same.y - field.y) < 0.01);
+  // Rechts ziehen verschiebt und behält den Baumodus, Rechtsklick beendet ihn
+  await a.keyboard.press("q"); const before = await camera(a);
+  await a.mouse.down({ button: "right" }); await a.mouse.move(400, 300, { steps: 4 }); await a.mouse.up({ button: "right" });
+  assert.ok((await camera(a)).x > before.x); assert.equal(await a.evaluate(() => mode), "pfeil");
+  await a.mouse.click(400, 300, { button: "right" }); assert.equal(await a.evaluate(() => mode), null);
+  const m = await a.locator("#mini").boundingBox(); await a.mouse.click(m.x + m.width * 0.5, m.y + m.height * 0.5);
+  const mid = await camera(a); assert.ok(Math.abs(mid.x - 30) < 1 && Math.abs(mid.y - 16) < 1, JSON.stringify(mid));
+  for (const p of [a, b]) assert.deepEqual(p.errors, []);
+});
+
+test("Koop: Turm voll ausbauen und spezialisieren", { skip }, async t => {
+  const { a, b, room } = await coop(t); room.sim.S.players[0].gold = 9999; room.sim.S.players[0].wood = 9;
+  for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.players[0].gold > 9000); await p.evaluate(() => { net.desyncs = 0; }); }   // das Geschenk selbst ist eine Abweichung
+  const spot = await build(a, "Q", "pfeil"); await a.mouse.click(spot.px, spot.py);
+  for (let l = 1; l < 4; l++) { await a.keyboard.press("u"); await a.waitForFunction(l => S.towers[0].lvl === l, l); }
+  await a.click('#card button[aria-label="Scharfschütze (2)"]');
+  for (const p of [a, b]) await p.waitForFunction(() => S.towers[0].spec === 1);
+  await a.waitForFunction(() => /Scharfschütze/.test(document.getElementById("stats").textContent));
+  assert.equal(await a.locator('#card button[aria-label^="Salve"]').count(), 0);
+  for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
+});
+
+test("Koop auf dem Touch-Gerät: ziehen verschiebt, antippen baut", { skip }, async t => {
+  const { b } = await coop(t, true), cdp = await b.context().newCDPSession(b), touch = (type, ...p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p.map(([x, y], id) => ({ x, y, id })) });
+  const before = await camera(b); await b.keyboard.press("q");
+  await touch("touchStart", [500, 350]); for (let i = 1; i < 6; i++) await touch("touchMove", [500 + i * 30, 350]); await touch("touchEnd");
+  assert.ok((await camera(b)).x < before.x - 1); assert.equal(await b.evaluate(() => S.towers.length), 0);
+  await touch("touchStart", [450, 350], [550, 350]); for (let i = 1; i < 8; i++) await touch("touchMove", [450 - i * 10, 350], [550 + i * 10, 350]); await touch("touchEnd");
+  assert.ok((await camera(b)).z > before.z);
+  const spot = await free(b, "pfeil"); await touch("touchStart", [spot.px, spot.py]); await touch("touchEnd"); await b.waitForFunction(() => S.towers.length === 1);
+  assert.deepEqual(b.errors, []);
+});
+
+test("Menüs passen bei Laptopgrößen ganz ins Fenster, auch mit altem Spielstand", { skip }, async t => {
+  const page = await open(t, base), sizes = [[1920, 950], [1536, 730], [1440, 760], [1366, 625], [1280, 580], [1280, 520]];
+  const fits = async what => { for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    const [top, bottom, inner, outer, hit] = await page.evaluate(() => { const r = $("sheet").getBoundingClientRect(), b = [...$("sheet").querySelectorAll("button")].pop(), q = b.getBoundingClientRect(); return [r.top, r.bottom, $("menu").scrollHeight, $("menu").clientHeight, b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2))]; });
+    assert.ok(top >= 0 && bottom <= height && inner <= outer && hit, `${what} bei ${width}×${height}: ${Math.round(top)} bis ${Math.round(bottom)}`);
+  } };
+  await fits("Startmenü");
+  await page.setViewportSize({ width: 1280, height: 860 }); await page.click('[data-diff="normal"]'); await build(page, "Q", "pfeil");
+  await page.evaluate(() => store.set("-bests", { leicht: 30, normal: 24, schwer: 12 }));
+  await page.click("#bMenu"); await fits("Menü im laufenden Spiel");
+  await page.reload(); await page.waitForSelector('[data-act="load"]'); await fits("Startmenü mit altem Spiel");
+  await page.click('[data-act="coop"]'); await fits("Gemeinsam spielen");
+  await page.fill("#iName", "Anna"); await page.click('[data-act="create"]'); await page.waitForSelector("#crew li"); await fits("Lobby");
+  assert.deepEqual(page.errors, []);
+});
+
+test("Ton: Menümusik nach der ersten Eingabe, stumm schalten, Geräusche fehlerfrei berechnet", { skip }, async t => {
+  const page = await open(t, base), music = v => page.waitForFunction(v => sound.playing === v, v);
+  await page.click("#sheet h1"); await music(true);
+  await page.click("#mSound"); await music(false); assert.equal(await page.evaluate(() => muted), true);
+  await page.click("#mSound"); await music(true);
+  await page.click('[data-diff="normal"]'); await music(false);        // im Spiel nur Geräusche
+  await page.click("#bMenu"); await music(true);
+  const bad = await page.evaluate(async () => {
+    const bad = [];
+    for (const [name, def] of Object.entries(createSound.SOUNDS)) { const d = (await createSound.render(def)).getChannelData(0); let peak = 0; for (const v of d) peak = v === v ? Math.max(peak, Math.abs(v)) : 99; if (peak < 0.5 || peak > 1) bad.push(name); }
+    for (const name of [...TYPES.filter(k => TOWERS[k].dmg), ...Object.values(IMPACT)]) if (!createSound.SOUNDS[name]) bad.push(name);
+    return bad;
+  });
+  assert.deepEqual(bad, []); assert.deepEqual(page.errors, []);
+});
+
+// Die Abtastrate hängt vom Gerät ab: Der Ton muss mit jeder laufen
+for (const rate of [44100, 48000, 96000]) test(`Ton läuft bei ${rate} Hz Ausgabe`, { skip }, async t => {
+  const ctx = await browser.newContext(); t.after(() => ctx.close());
+  const page = await ctx.newPage(), warnings = []; page.on("console", m => { if (/Ton/.test(m.text())) warnings.push(m.text()); });
+  await page.addInitScript(rate => { const Real = AudioContext; window.AudioContext = class extends Real { constructor(o) { super({ sampleRate: rate, ...o }); } }; }, rate);
+  await page.goto(base); await page.click("#mSound");
+  await page.waitForFunction(() => sound.running && sound.playing, null, { timeout: 5000 });
+  assert.equal(await page.textContent("#mSound"), "Ton an (M)"); assert.deepEqual(warnings, []);
+});

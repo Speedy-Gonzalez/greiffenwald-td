@@ -1,0 +1,93 @@
+# Greiffenwald-TD
+
+Tower Defense für einen Spieler oder im Koop für 2 bis 4 Spieler.
+
+## Allein spielen
+`index.html` im Browser öffnen. `sim.js`, `net.js`, `sound.js` und `fonts/` müssen daneben liegen.
+
+## Koop-Server starten
+Node.js 20 oder neuer:
+
+    npm ci
+    npm start            # http://localhost:8080, anderer Port: PORT=9000 npm start
+
+Oder mit Docker:
+
+    docker build -t greiffenwald-td .
+    docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 greiffenwald-td
+
+Im Spiel „Gemeinsam spielen“ wählen, Raum öffnen und den Einladungslink verschicken.
+
+## Ins Internet stellen
+Einen Reverse Proxy mit TLS davorsetzen. WebSockets laufen über den Pfad `/ws`.
+
+Caddy (holt das Zertifikat selbst):
+
+    spiel.example.org {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+nginx:
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 60s;
+    }
+
+Ohne Docker mit `HOST=127.0.0.1` starten, damit der Port nur für den Proxy erreichbar ist.
+`/health` antwortet mit `ok`. Räume liegen nur im Arbeitsspeicher: Ein Neustart beendet laufende Partien.
+Nach Änderungen an Spieldateien den Server neu starten.
+
+## Regeln im Koop
+- Die Spielerzahl bestimmt die Karte. Jeder hat eine eigene Ecke mit eigenem Baugebiet und zwei Portalen. Alle Wege enden am Tor in der Mitte, rund ums Tor dürfen alle bauen. Die Leben sind gemeinsam.
+
+| Spieler | Karte | Felder | Gebiete |
+|---|---|---|---|
+| 2 | Herbstfurt | 61 × 33 | links, rechts |
+| 3 | Nebelmoor | 71 × 45 | oben links, oben rechts, unten |
+| 4 | Frostfeste | 81 × 51 | die vier Ecken |
+
+- Aus dem ersten Portal kommt die angekündigte Welle, aus dem zweiten eine kleinere Begleitwelle mit einer anderen Gegnerart.
+- Die Nummer ist der Platz in der Lobby. Der Gastgeber ändert die Reihenfolge mit „nach oben“.
+- Kopfgeld bekommt, wessen Turm den Gegner erledigt. Das Holz eines Bosses (3 statt 2) bekommt der Spieler, dessen Welle es ist. Wellenbonus und Zinsen bekommt jeder. Startgold, Kopfgeld und Leben sind um die Hälfte höher als allein.
+- **Spezialisierung:** Ein Turm der höchsten Stufe bekommt für Gold und 1 Holz eine von zwei Spezialisierungen (Tasten 1 und 2), endgültig. Das gibt es nur im Koop.
+- **Karte bewegen:** Pfeiltasten, mit rechter oder mittlerer Maustaste ziehen oder in die Übersichtskarte klicken. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
+- Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel.
+- Aufwerten und verkaufen kann nur der Besitzer.
+- Mit gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein.
+- Die Welle kommt früher, wenn alle bereit sind (N). X setzt eine Markierung am Mauszeiger.
+- Pausieren darf jeder, das Tempo bestimmt der Gastgeber.
+- Wer die Verbindung verliert, kann 2 Minuten lang zurückkehren. Danach gehen Gold, Türme und Baugebiet an die anderen, und die Wellen dieser Bahn sind nur noch halb so groß.
+
+## Karten
+Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SOLO_POINTS`). Darstellung und Server richten sich danach, die Regeln für Änderungen stehen dort im Kommentar. Farben je Karte: `THEMES` in `index.html`. Gegnerstärke: `hp`, Gold: `gold`, Größe der Begleitwellen: `SIDE`, ihre Gegner: `ESCORTS`. Von den Koop-Karten steht nur die linke Hälfte oder das Viertel oben links da, `mirror()` spiegelt den Rest.
+Nach Änderungen `SIM_VERSION` erhöhen, bei der Einzelkarte auch `MAP_VERSION`; ältere Spielstände bekommen ihre Türme dann erstattet.
+
+## Balancing messen
+`npm run balance` lässt künstliche Spieler (Bots) auf allen Karten und Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --karte 1 --stufe normal --bot passend,ohne-frost --partien 10`.
+Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich vor und nach einer Änderung, nicht die Siegquote für sich.
+
+## Aufbau
+| Datei | Inhalt |
+|---|---|
+| `sim.js` | Spieldaten, Balancing und Simulation, gleich in Browser und Server. Karten und Gegnerstärke je Spielerzahl: `MAPS` |
+| `net.js` | Verbindung des Browsers zum Server |
+| `sound.js` | Geräusche (`SOUNDS`) und Menümusik (`bar`), berechnet ohne Audiodateien |
+| `server.js` | Räume, Prüfung der Aktionen, Takt |
+| `index.html` | Darstellung, Menüs, Eingabe |
+| `tools/balance.js` | Bots und Auswertung fürs Balancing |
+| `index.original.html` | Fassung vor dem Umbau, dient den Tests als Vergleich |
+
+Figuren und Türme entstehen ohne Bilddateien: `bake()` in `index.html` zeichnet sie aus runden Körpern, beleuchtet sie Pixel für Pixel und merkt sich das Ergebnis je Bewegungsphase. Das passiert in Hintergrund-Threads (Web Worker), die denselben Skriptblock `malen` ausführen; dort sind deshalb weder `document` noch Spielvariablen erlaubt. Ohne Worker rechnet die Seite selbst.
+
+`sim.js` muss überall exakt gleich rechnen: dort kein `Math.random`, keine Uhrzeit, kein `Math.hypot`.
+Bei Änderungen an Regeln oder Protokoll `SIM_VERSION` erhöhen. Tests: `npm test`
+
+`test/browser.test.js` spielt die Seite in Chromium oder Chrome durch (allein, ohne Server, Koop mit zwei Fenstern, Kamera, Touch). Anderer Pfad: `CHROME_PATH=/pfad/zu/chrome npm test`. Ohne Browser werden diese Tests übersprungen.
+
+## Lizenz
+Der Code steht unter der MIT-Lizenz, siehe [LICENSE](LICENSE).
+Ausgenommen sind die Schriften Alegreya Sans und Almendra in `fonts/`: Für sie gilt die SIL Open Font License 1.1, die Lizenztexte liegen daneben.

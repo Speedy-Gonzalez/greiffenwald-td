@@ -1,0 +1,154 @@
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), WebSocket = require("ws");
+const { SIM_VERSION, createSim, MAPS } = require("../sim.js"), { startServer } = require("../server.js"), { createNet } = require("../net.js");
+globalThis.SIM_VERSION = SIM_VERSION;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(f, what, ms = 8000) { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error("Zeit abgelaufen: " + what); await wait(10); } }
+
+// Verbindung mit Verzögerung und Schwankung in beide Richtungen, Reihenfolge bleibt erhalten:
+// Timer mit fast gleichem Ziel können vertauscht feuern, deshalb stellt jeder die älteste wartende Nachricht zu
+class SlowSocket {
+  constructor(url) {
+    const ws = this.ws = new WebSocket(url); this.lag = 60; let inAt = 0; const inbox = []; this.outAt = 0; this.outbox = [];
+    ws.on("open", () => this.onopen && this.onopen()); ws.on("error", () => {}); ws.on("close", () => this.onclose && this.onclose());
+    ws.on("message", m => { inAt = Math.max(inAt, Date.now() + this.lag + Math.random() * 60); inbox.push(m.toString()); setTimeout(() => { const data = inbox.shift(); if (this.onmessage) this.onmessage({ data }); }, inAt - Date.now()); });
+  }
+  get readyState() { return this.ws.readyState; }
+  send(s) { this.outAt = Math.max(this.outAt, Date.now() + this.lag + Math.random() * 60); this.outbox.push(s); setTimeout(() => { const m = this.outbox.shift(); if (this.ws.readyState === 1) this.ws.send(m); }, this.outAt - Date.now()); }
+  close() { this.ws.close(); }
+}
+globalThis.WebSocket = SlowSocket;
+
+function client(url) {
+  const data = new Map(), store = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+  const c = { sim: createSim(), errs: [], byes: [], snaps: 0, store };
+  c.net = createNet(c.sim, { room() {}, snap() { c.snaps++; }, err(d) { c.errs.push(d.text || d); }, note() {}, cur(d) { c.cur = d; }, ping(d) { c.ping = d; }, bye(t) { c.byes.push(t); }, link() {} }, url, store);
+  c.run = setInterval(() => c.net.advance(0.016, c.net.room ? c.net.room.speed : 1), 16);
+  c.stop = () => { clearInterval(c.run); c.net.leave(); };
+  return c;
+}
+async function setup(n, opts) {
+  const app = startServer({ port: 0, host: "127.0.0.1", ...opts }); await new Promise(r => app.server.once("listening", r));
+  const base = `127.0.0.1:${app.server.address().port}`, cs = Array.from({ length: n }, () => client(`ws://${base}/ws`));
+  cs[0].net.create("Spieler 0"); await until(() => cs[0].net.room, "Raum");
+  const code = cs[0].net.room.code;
+  for (let i = 1; i < n; i++) { cs[i].net.join(code.toLowerCase(), "Spieler " + i); await until(() => cs[i].net.room, "Beitritt"); }
+  return { app, base, cs, code, room: app.rooms.get(code), end: async () => { cs.forEach(c => c.stop()); await app.close(); } };
+}
+const go = async ({ cs }) => { cs[0].net.send({ m: "start" }); await until(() => cs.every(c => c.snaps), "Start"); };
+
+test("Vier Spieler bleiben trotz Verzögerung im Gleichlauf", async () => {
+  const x = await setup(4), { cs, room } = x;
+  cs[1].net.send({ m: "start" }); await until(() => cs[1].errs.length, "Ablehnung"); assert.equal(room.started, false);
+  await go(x); assert.equal(room.sim.S.players.length, 4); assert.equal(room.sim.S.map, 4);
+  // Alle vier auf dieselbe Kachel: Nur wem das Gebiet gehört, darf bauen
+  cs.forEach(c => c.net.cmd({ c: "build", t: "pfeil", x: 6, y: 6 }));
+  await until(() => cs.reduce((n, c) => n + c.errs.length, 0) === 4, "drei Ablehnungen"); assert.equal(room.sim.S.towers.length, 1);
+  cs.forEach((c, i) => { for (const [x, y] of [[3, 3], [3, 5], [5, 3], [5, 5]]) c.net.cmd({ c: "build", t: "pfeil", x: i % 2 ? 80 - x : x, y: i > 1 ? 50 - y : y }); });
+  cs[0].net.cmd({ c: "send", to: 2, gold: 10, wood: 0 }); await until(() => cs[2].sim.S.towers.length === 17 && cs[2].sim.S.players[2].gold === 145, "Türme und Gold angekommen");
+  cs.forEach(c => c.net.cmd({ c: "ready", v: true })); await until(() => room.sim.S.wave === 1, "Welle");
+  cs[0].net.send({ m: "speed", v: 3 }); await until(() => room.speed === 3, "Tempo");
+  await until(() => room.sim.S.kills > 3, "Kills", 15000);
+  cs[2].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause"); await wait(500);
+  for (const c of cs) { await until(() => c.net.lag === 0 && c.sim.S.tick === room.sim.S.tick, "Aufholen"); assert.equal(c.sim.hash(), room.sim.hash()); assert.equal(c.net.desyncs, 0); assert.equal(c.snaps, 1); }
+  cs[3].net.send({ m: "cur", t: "frost", x: 3, y: 3 }); cs[3].net.send({ m: "ping", x: 2, y: 2 });
+  await until(() => cs[0].cur && cs[0].ping && cs[3].ping, "Vorschau"); assert.equal(cs[3].cur, undefined);
+  await x.end();
+});
+
+test("Sammelaktion mit vielen Türmen trennt die Verbindung nicht", async () => {
+  const x = await setup(1), { cs, room } = x; await go(x); room.sim.S.players[0].gold = 1e5; cs[0].net.send({ m: "sync" }); await wait(300);
+  const spots = Array.from({ length: 150 }, (_, i) => [1 + i % 10 * 2, 3 + Math.floor(i / 10) % 5]), free = new Set(spots.filter(([x, y]) => MAPS[1].land[y][x] === ".").map(String)).size;
+  for (const [x, y] of spots) cs[0].net.cmd({ c: "build", t: "pfeil", x, y });
+  cs[0].net.cmd({ c: "ready", v: true });
+  await until(() => room.sim.S.wave === 1, "alle Aktionen angekommen"); assert.ok(free > 35); assert.equal(room.sim.S.towers.length, free); assert.ok(room.players[0].ws); assert.equal(cs[0].snaps, 2);
+  await x.end();
+});
+
+test("Gastgeber verteilt die Positionen und bleibt Gastgeber", async () => {
+  const x = await setup(3), { cs } = x;
+  cs[1].net.send({ m: "swap", p: 2 }); await until(() => cs[1].errs.length, "Ablehnung");
+  for (const p of [0, 3, "1", null]) cs[0].net.send({ m: "swap", p });
+  cs[0].net.send({ m: "swap", p: 1 }); await until(() => cs[0].net.room.you === 1 && cs[1].net.room.you === 0, "Tausch"); assert.equal(cs[0].net.room.host, 1); assert.equal(cs[1].net.room.you, 0); assert.equal(cs[2].net.room.you, 2);
+  await go(x); assert.equal(x.room.sim.S.map, 3); cs[1].net.cmd({ c: "build", t: "pfeil", x: 5, y: 5 }); await until(() => x.room.sim.S.towers.length, "Turm links"); assert.equal(x.room.sim.S.towers[0].owner, 0);
+  await x.end();
+});
+
+test("Manipulierter Client wird berichtigt", async () => {
+  const x = await setup(2), { cs, room } = x; await go(x);
+  cs[1].sim.S.players[1].gold = 99999; cs[1].net.cmd({ c: "build", t: "chaos", x: 5, y: 5 });
+  await until(() => cs[1].snaps === 2, "Neuabgleich"); assert.equal(cs[1].sim.S.players[1].gold, 195); assert.equal(room.sim.S.towers.length, 0);
+  await x.end();
+});
+
+test("Abbruch, Rückkehr und Ausscheiden", async () => {
+  const x = await setup(3, { graceMs: 1500 }), { cs, room, app, base, code } = x; await go(x);
+  cs[1].net.cmd({ c: "build", t: "pfeil", x: 60, y: 6 }); await until(() => room.sim.S.towers.length, "Turm");
+  // Verbindung reißt ab: Client kehrt selbst zurück
+  room.players[1].ws.terminate(); await until(() => !room.sim.S.players[1].here, "getrennt");
+  await until(() => room.sim.S.players[1].here && cs[1].snaps === 2, "Rückkehr"); assert.equal(cs[1].net.room.you, 1);
+  const late = client(`ws://${base}/ws`); late.net.join(code, "Spät"); await until(() => late.errs.length, "läuft schon"); late.stop();
+  // Gastgeber verschwindet ganz: Rolle wandert, Gold wird verteilt
+  const seat = cs[0].store.getItem("greiffenwald-td-seat"); cs[0].store.removeItem("greiffenwald-td-seat"); room.players[0].ws.terminate();
+  await until(() => cs[1].net.room.host === 1, "neuer Gastgeber"); await until(() => room.sim.S.players[0].gone, "ausgeschieden");
+  assert.equal(room.sim.S.players[1].gold + room.sim.S.players[2].gold, 195 * 3 - 15);
+  const back = client(`ws://${base}/ws`); back.store.setItem("greiffenwald-td-seat", seat); back.net.resume(); await until(() => back.byes.length, "verfallen"); back.stop();
+  // Bewusst verlassen; der letzte räumt den Raum
+  cs[1].net.leave(); await until(() => room.sim.S.players[1].gone && cs[2].sim.S.towers[0].owner === -1, "Türme für alle");
+  cs[2].net.leave(); await until(() => !app.rooms.size, "Raum gelöscht");
+  await x.end();
+});
+
+test("Ohne Spieler steht das Spiel, danach verschwindet der Raum", async () => {
+  const x = await setup(1, { graceMs: 700 }); await go(x);
+  x.cs[0].store.removeItem("greiffenwald-td-seat"); x.room.players[0].ws.terminate(); await wait(200);
+  const t = x.room.sim.S.tick; await wait(200); assert.equal(x.room.sim.S.tick, t);
+  await until(() => !x.app.rooms.size, "gelöscht"); await x.end();
+});
+
+test("Ende, Lobby, neue Partie", async () => {
+  const x = await setup(2), { cs, room } = x; await go(x);
+  cs[1].net.send({ m: "again" }); await wait(250); assert.equal(room.started, true);
+  room.sim.S.lives = 0; room.sim.S.over = true; cs[0].net.send({ m: "again" }); await until(() => !cs[1].net.room.started, "Lobby");
+  cs[0].net.send({ m: "diff", diff: "schwer" }); await until(() => cs[1].net.room.diff === "schwer", "Schwierigkeit");
+  cs[0].net.send({ m: "start" }); await until(() => cs[1].sim.S.lives === 15 && cs[1].sim.S.tick > 0, "neue Partie"); await x.end();
+});
+
+test("Ungültige Nachrichten und Dateizugriffe", async () => {
+  const x = await setup(1); await go(x); const { base, room, app } = x;
+  const own = room.players[0].ws, raw = s => own.emit("message", Buffer.from(s), false);
+  for (const s of ["", "null", "[]", "{", "1", '{"m":"__proto__"}', '{"m":"constructor"}', '{"m":"cmd"}', '{"m":"cmd","cmd":{"c":"gone","p":0}}', '{"m":"cmd","cmd":{"c":"here","p":0,"v":false}}', '{"m":"cmd","cmd":{"c":"build","t":"toString","x":3,"y":3}}',
+    '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":3.5,"y":3}}', '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":-1,"y":3}}', '{"m":"cmd","cmd":{"c":"sell","id":"1"}}', '{"m":"cmd","cmd":{"c":"aim","id":1,"aim":["first"]}}', '{"m":"cmd","cmd":{"c":"send","to":0,"gold":-5,"wood":0}}', '{"m":"cmd","cmd":{"c":"send","to":0,"gold":1.5,"wood":0}}', '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":60,"y":60}}', '{"m":"speed","v":1000}', '{"m":"ping","x":null,"y":1}', '{"m":"diff","diff":"schwer"}']) raw(s);
+  assert.equal(room.sim.S.towers.length, 0); assert.equal(room.sim.S.players[0].gone, false); assert.equal(room.speed, 1); assert.ok(app.rooms.size);
+  const open = () => new Promise(r => { const w = new WebSocket(`ws://${base}/ws`); w.on("error", () => {}); w.on("open", () => r(w)); }), closed = w => new Promise(r => w.on("close", r));
+  let w = await open(); let c = closed(w); w.send("x".repeat(5000)); await c;                                  // zu groß
+  w = await open(); c = closed(w); for (let i = 0; i < 200; i++) w.send("{}"); await c;                      // zu viele
+  w = await open(); c = closed(w); for (let i = 0; i < 12; i++) w.send(JSON.stringify({ m: "join", v: SIM_VERSION, code: "AAAAA", name: "x" })); await c;   // Codes raten
+  for (const p of ["/server.js", "/package.json", "/../server.js", "/%2e%2e/server.js", "/index.original.html", "/node_modules/ws/index.js"]) assert.equal((await fetch(`http://${base}${p}`)).status, 404, p);
+  for (const p of ["/", "/sim.js", "/net.js", "/sound.js", "/fonts/fonts.css", "/health"]) assert.equal((await fetch(`http://${base}${p}`)).status, 200, p);
+  await x.end();
+});
+
+test("Fehlerhafte Nachricht über dem Verbindungslimit beendet den Server nicht", async () => {
+  const x = await setup(1, { maxConns: 1 });
+  const ws = new WebSocket(`ws://${x.base}/ws`); ws.on("error", () => {});
+  const closed = new Promise(r => ws.on("close", r));
+  ws.on("open", () => ws.send("x".repeat(5000)));      // größer als maxPayload
+  await closed; await wait(100);
+  assert.equal((await fetch(`http://${x.base}/health`)).status, 200);
+  assert.ok(x.app.rooms.has(x.code)); await x.end();
+});
+
+test("Belegter Port: kurze Meldung statt Fehlerausgabe", async () => {
+  const x = await setup(1), port = x.app.server.address().port;
+  const { status, stderr } = await new Promise(done => require("node:child_process").execFile(process.execPath, [require.resolve("../server.js")],
+    { env: { ...process.env, PORT: port, HOST: "127.0.0.1" }, timeout: 10000 }, (e, _, stderr) => done({ status: e && e.code, stderr })));
+  assert.equal(status, 1); assert.equal(stderr.trim(), `Port ${port} ist schon belegt. Anderer Port: PORT=9000 npm start`); await x.end();
+});
+
+test("Abbruch ohne Sitzungsspeicher beendet die Koop-Partie sauber", async () => {
+  const x = await setup(1), c = x.cs[0]; await go(x);
+  c.store.getItem = () => { throw new Error("gesperrt"); };
+  await x.app.close(); await until(() => c.byes.length, "Abmeldung");
+  assert.equal(c.net.room, null); assert.equal(c.net.on, false); assert.equal(c.errs.length, 0); clearInterval(c.run);
+});

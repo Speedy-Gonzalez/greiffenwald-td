@@ -1,0 +1,5 @@
+node_modules
+test
+.claude*
+index.original.html
+.env*
