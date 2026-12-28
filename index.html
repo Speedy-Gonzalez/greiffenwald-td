@@ -1398,7 +1398,7 @@ function paintHero(now) {
   g.fillStyle = lin(g, 0, 235, 0, 300, "#3c4a26", "#141a10"); g.fillRect(0, 238, 1100, 62);
   [["frost", 3], ["pfeil", 3], ["kanone", 1], ["blitz", 2]].forEach(([k, l], i) => { g.setTransform(105, 0, 0, 105, 70 + i * 118, 232 + (i % 2) * 12); drawTower(g, k, l, -0.25, 0, t + i); });
   const walk = (n, x, z, y) => { g.setTransform(z, 0, 0, z, x, y); drawCreep(g, Object.assign({ dir: -1, ph: x, hit: 0 }, waveInfo(n), { speed: 1, hero: n === 14 }), t); };
-  walk(8, 610, 105, 252); walk(1, 700, 95, 262); walk(2, 800, 105, 256); walk(30, 960, 235, 236); walk(14, 560, 90, 130);
+  walk(8, 610, 105, 252); walk(1, 700, 95, 262); walk(2, 800, 105, 256); walk(30, 932, 205, 242); walk(14, 560, 90, 130);
   g.setTransform(1, 0, 0, 1, 0, 0); for (let i = 0; i < 24; i++) { const p = (t * 0.12 + NOISE[i]) % 1; glow(g, NOISE[i + 30] * 1100 + Math.sin(t + i) * 14, 300 - p * 260, 7, "#ffb35c", (1 - p) * 0.9); }
 }
 
