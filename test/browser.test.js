@@ -219,10 +219,12 @@ test("Grafik: umschalten, merken, bei Ruckeln selbst vereinfachen", { skip }, as
 });
 
 test("Koop: Ringe folgen Stufe und Besitzer, auch herausgezoomt", { skip }, async t => {
-  const { a } = await coop(t); await build(a, "Q", "pfeil");
+  const { a, room } = await coop(t); await build(a, "Q", "pfeil");
   const has = k => a.waitForFunction(k => arts.has(k), k);
+  // Auf dem Server ändern und den Stand holen: Nur im Browser geändert, setzt ihn die nächste Prüfsumme wieder zurück
+  const change = async o => { Object.assign(room.sim.S.towers[0], o); await a.evaluate(() => net.send({ m: "sync" })); };
   const [mine, shared] = await a.evaluate(() => [PCOL[0], SHARED]); await has(`besitzer${mine}`);
-  await a.evaluate(() => { S.towers[0].lvl = 2; }); await has("punkte2"); await a.evaluate(() => { S.towers[0].owner = -1; }); await has(`besitzer${shared}`);
+  await change({ lvl: 2 }); await has("punkte2"); await change({ owner: -1 }); await has(`besitzer${shared}`);
   await a.setViewportSize({ width: 1000, height: 500 }); await a.evaluate(() => { cam.z = 0; placeCam(); }); await a.waitForFunction(() => view.s / view.dpr < COARSE);
   await has(`boden2|${shared}`); await a.waitForFunction(() => [...arts.keys()].some(k => k.startsWith("turmpfeil2|")));
   assert.deepEqual(a.errors, []);
