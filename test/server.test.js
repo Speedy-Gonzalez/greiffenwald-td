@@ -146,6 +146,22 @@ test("Belegter Port: kurze Meldung statt Fehlerausgabe", async () => {
   assert.equal(status, 1); assert.equal(stderr.trim(), `Port ${port} ist schon belegt. Anderer Port: PORT=9000 npm start`); await x.end();
 });
 
+test("Startmeldung nennt die Adressen im Netz nur, wenn der Server überall lauscht", async () => {
+  const nets = { lo: [{ family: "IPv4", address: "127.0.0.1", internal: true }], eth0: [{ family: "IPv4", address: "192.168.1.20", internal: false }, { family: "IPv6", address: "fe80::1", internal: false }], wlan0: [{ family: "IPv4", address: "10.0.0.7", internal: false }] };
+  const fake = "data:text/javascript," + encodeURIComponent(`import os from "node:os"; os.networkInterfaces = () => (${JSON.stringify(nets)});`);
+  const start = async HOST => {                         // HOST leer: Vorgabe 0.0.0.0
+    const probe = require("node:net").createServer().listen(0); await new Promise(r => probe.once("listening", r));
+    const { port } = probe.address(); await new Promise(r => probe.close(r));
+    const p = require("node:child_process").spawn(process.execPath, ["--import", fake, require.resolve("../server.js")], { env: { ...process.env, PORT: port, HOST }, timeout: 10000 });
+    let out = ""; const closed = new Promise(r => p.on("close", r));
+    for (const s of [p.stdout, p.stderr]) s.on("data", d => { out += d; p.kill(); });
+    await closed; return out.trim().replaceAll(`:${port}`, ":PORT").split("\n");
+  };
+  const [all, one] = await Promise.all([start(""), start("127.0.0.1")]);
+  assert.deepEqual(all, ["Greiffenwald-TD läuft auf http://localhost:PORT", "Im Netzwerk: http://192.168.1.20:PORT", "Im Netzwerk: http://10.0.0.7:PORT"]);
+  assert.deepEqual(one, ["Greiffenwald-TD läuft auf http://127.0.0.1:PORT"]);
+});
+
 test("Abbruch ohne Sitzungsspeicher beendet die Koop-Partie sauber", async () => {
   const x = await setup(1), c = x.cs[0]; await go(x);
   c.store.getItem = () => { throw new Error("gesperrt"); };

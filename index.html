@@ -1842,10 +1842,12 @@ function crew(list, lobby = false) {                   // Namen kommen von ander
     return li;
   }));
 }
+const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // dann taugt der Einladungslink nicht für andere Rechner
 function lobbyMenu() {
   const d = net.room, host = isHost(), n = d.players.filter(p => p.here).length;
   openMenu(`<h1>Lobby</h1><p>Raumcode: <span class="code">${esc(d.code)}</span></p>
     <div class="row" style="margin:0 0 12px"><label>Einladungslink<input id="iLink" readonly></label><button type="button" data-act="copy" style="flex:0 1 140px">Link kopieren</button></div>
+    ${isLocal ? `<p id="local"><b class="gold">Der Link funktioniert nur auf diesem Computer.</b> Für andere Rechner öffne das Spiel über die Netzwerkadresse des Servers statt über ${location.hostname} und lade von dort ein.</p>` : ""}
     <ul class="crew" id="crew"></ul>
     <p style="margin:0">Karte: <b class="gold">${MAPS[n].name}</b>${n > 1 ? "" : " (ab 2 Spielern gibt es eigene Karten)"}. Schwierigkeit: <b class="gold">${DIFFS[d.diff].name}</b>${host ? "" : ". Der Gastgeber wählt, verteilt die Positionen und startet."}</p>
     ${host ? `<div class="row">${Object.entries(DIFFS).map(([k, o]) => `<button type="button" data-rdiff="${k}" aria-pressed="${k === d.diff}" class="${k === d.diff ? "main" : ""}">${o.name}<small>${o.note.replace(/^\d+/, Math.round(o.lives * MAPS[n].lives))}</small></button>`).join("")}</div>` : ""}

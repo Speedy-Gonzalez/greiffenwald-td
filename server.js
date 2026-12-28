@@ -1,6 +1,6 @@
 "use strict";
 /* Koop-Server: liefert die Spieldateien aus und führt je Raum die verbindliche Simulation. */
-const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { WebSocketServer } = require("ws");
 const { SIM_VERSION, TOWERS, DIFFS, AIMS, MAX_PLAYERS, createSim } = require("./sim.js");
 
@@ -222,10 +222,14 @@ function startServer(opts = {}) {
   return { server, wss, rooms, close };
 }
 
+// Adressen dieses Rechners für die Mitspieler. In Docker ist das nur die Adresse des Containers
+const lanUrls = port => Object.values(os.networkInterfaces()).flat().filter(a => a.family === "IPv4" && !a.internal).map(a => `http://${a.address}:${port}`);
+
 module.exports = { startServer };
 if (require.main === module) {
   const port = Number(process.env.PORT) || 8080, host = process.env.HOST || "0.0.0.0", app = startServer({ port, host });
-  app.server.on("listening", () => console.log(`Greiffenwald-TD läuft auf http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
+  const all = host === "0.0.0.0", lines = [`Greiffenwald-TD läuft auf http://${all ? "localhost" : host}:${port}`, ...(all ? lanUrls(port).map(u => `Im Netzwerk: ${u}`) : [])];
+  app.server.on("listening", () => console.log(lines.join("\n")));
   // ws reicht Fehler des HTTP-Servers an wss weiter, dort müssen sie abgefangen werden
   app.wss.on("error", e => { console.error(e.code === "EADDRINUSE" ? `Port ${port} ist schon belegt. Anderer Port: PORT=9000 npm start` : e.message); process.exit(1); });
   for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { app.close().then(() => process.exit(0)); });

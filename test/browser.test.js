@@ -139,6 +139,18 @@ test("Koop: Einladungslink, bauen, Welle, neu laden", { skip }, async t => {
   for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
 });
 
+test("Lobby warnt vor dem Einladungslink, wenn die Seite über localhost geöffnet ist", { skip }, async t => {
+  const page = await open(t, base);
+  for (const [host, warns] of [["127.0.0.1", true], ["localhost", true], ["spiel.localhost", false]]) {   // *.localhost führt in Chromium hierher, steht für jede andere Adresse
+    await page.goto(base.replace("127.0.0.1", host));
+    await page.click('[data-act="coop"]'); await page.fill("#iName", "Anna"); await page.click('[data-act="create"]'); await page.waitForSelector("#crew li");
+    assert.equal(new URL(await page.inputValue("#iLink")).hostname, host);
+    assert.equal(await page.locator("#local").count(), warns ? 1 : 0, host);
+    if (warns) assert.match(await page.textContent("#local"), /nur auf diesem Computer/);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
 // Startet eine Koop-Partie mit zwei Fenstern; der zweite Kontext kann ein Touch-Gerät sein
 async function coop(t, touch = false) {
   const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');

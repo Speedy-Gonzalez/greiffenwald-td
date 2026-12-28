@@ -11,12 +11,14 @@ Node.js 20 oder neuer:
     npm ci
     npm start            # http://localhost:8080, anderer Port: PORT=9000 npm start
 
+Der Server zeigt beim Start auch die Adressen, unter denen ihn andere Rechner im selben Netz erreichen.
+
 Oder mit Docker:
 
     docker build -t greiffenwald-td .
     docker run -d --restart unless-stopped -p 127.0.0.1:8080:8080 greiffenwald-td
 
-Im Spiel „Gemeinsam spielen“ wählen, Raum öffnen und den Einladungslink verschicken.
+Im Spiel „Gemeinsam spielen“ wählen, Raum öffnen und den Einladungslink verschicken. Wer das Spiel über `localhost` oder `127.0.0.1` geöffnet hat, bekommt in der Lobby einen Hinweis: Der Link funktioniert dann nur auf diesem Computer. Der Docker-Befehl oben gibt den Port nur für diesen Computer frei, fürs lokale Netz siehe den nächsten Abschnitt.
 
 ## Auf der LAN-Party
 Ein Rechner ist der Server, alle anderen brauchen nur einen Browser. Der Server-Rechner kann selbst mitspielen.
@@ -33,8 +35,10 @@ Ein Rechner ist der Server, alle anderen brauchen nur einen Browser. Der Server-
 
        docker run -d --restart unless-stopped -p 8080:8080 greiffenwald-td
 
-3. IP-Adresse des Server-Rechners nachsehen: `ip -4 addr` (Linux), `ipconfig` (Windows), `ipconfig getifaddr en0` (macOS, WLAN meist `en0`). Sie sieht etwa so aus: `192.168.1.20`.
-4. Alle öffnen `http://192.168.1.20:8080` mit der eigenen Adresse statt der im Beispiel. **Auch der Gastgeber am Server-Rechner**, nicht `localhost`: Der Einladungslink übernimmt die Adresse aus der Adresszeile.
+3. Adresse des Server-Rechners ablesen: `npm start` zeigt sie als „Im Netzwerk: http://192.168.1.20:8080“. Stehen dort mehrere, gehören manche oft zu VPN, Docker oder virtuellen Maschinen; richtig ist die aus dem gemeinsamen Netz.
+
+   Mit Docker kennt der Server nur die Adresse des Containers, die im Netz nicht weiterhilft. Dann selbst nachsehen: `ip -4 addr` (Linux), `ipconfig` (Windows), `ipconfig getifaddr en0` (macOS, WLAN meist `en0`). Sie sieht etwa so aus: `192.168.1.20`.
+4. Alle öffnen `http://192.168.1.20:8080` mit der eigenen Adresse statt der im Beispiel. **Auch der Gastgeber am Server-Rechner**, nicht `localhost`: Der Einladungslink übernimmt die Adresse aus der Adresszeile. Steht dort `localhost` oder `127.0.0.1`, warnt die Lobby.
 5. Einer wählt „Gemeinsam spielen“ und öffnet einen Raum. Die anderen kommen über den Link oder den Raumcode dazu.
 
 Ein Raum fasst 4 Spieler. Sind es mehr, einfach mehrere Räume öffnen, sie laufen gleichzeitig auf demselben Server.
