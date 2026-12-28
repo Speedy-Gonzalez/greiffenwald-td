@@ -84,6 +84,42 @@ test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
+// Bildschirmpunkt zu Kartenkoordinaten; Klicks genau dorthin
+const clickAt = async (page, x, y) => { const p = await page.evaluate(([x, y]) => { const r = cv.getBoundingClientRect(); return [r.left + (x * view.s + view.ox) / view.dpr, r.top + (y * view.s + view.oy) / view.dpr]; }, [x, y]); await page.mouse.click(...p); };
+const selected = page => page.evaluate(() => !sel ? null : isTower(sel) ? sel.type : "gegner");
+
+test("Klick auf einen Turm wählt ihn auch neben einem Gegner", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); const { x, y } = await build(page, "Q", "pfeil");
+  await page.keyboard.press("n"); await page.waitForFunction(() => S.creeps.length > 0); await page.keyboard.press("p"); assert.equal(await page.evaluate(() => paused), true);
+  // Ein einzelner Gegner, dessen Körper um dx, dy neben der Turmmitte liegt
+  const enemy = (dx, dy, o = {}) => page.evaluate(([x, y, o]) => { const c = Object.assign(S.creeps[0], { fly: false, boss: false }, o); c.x = x; c.y = y + (c.fly ? 0.5 : 0.1); S.creeps = [c]; sel = null; }, [x + dx, y + dy, o]);
+  await enemy(0.9, 0); await clickAt(page, x + 0.4, y); assert.equal(await selected(page), "pfeil", "Gegner nur in der Nähe");
+  await enemy(0.9, 0, { boss: true }); await clickAt(page, x + 0.4, y); assert.equal(await selected(page), "pfeil", "Boss nur in der Nähe");
+  await enemy(0.1, 0, { fly: true }); await clickAt(page, x + 0.1, y); assert.equal(await selected(page), "gegner", "Flieger direkt getroffen");
+  await clickAt(page, x - 0.4, y); assert.equal(await selected(page), "pfeil", "Flieger über dem Turm verfehlt");
+  // Ohne Turm im Feld bleibt der große Umkreis
+  await page.evaluate(() => { for (const o of S.towers) S.grid[o.y * W + o.x] = null; });
+  await enemy(0.9, 0); await clickAt(page, x + 0.4, y); assert.equal(await selected(page), "gegner", "freies Feld, 0,5 entfernt");
+  await enemy(1.4, 0, { boss: true }); await clickAt(page, x + 0.4, y); assert.equal(await selected(page), "gegner", "freies Feld, Boss 1,0 entfernt");
+  assert.deepEqual(page.errors, []);
+});
+
+test("Baumodus: Klick auf den eigenen Turm wählt ihn, Palisaden lassen sich überbauen", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.evaluate(() => { S.players[me].gold = 9999; });
+  const settle = () => page.waitForTimeout(500), modeOf = () => page.evaluate(() => mode), wallKey = await page.evaluate(() => TOWERS.wall.key);
+  const tower = await build(page, "Q", "pfeil"), wall = await build(page, wallKey, "wall"); await settle();
+  await page.keyboard.press("q"); await clickAt(page, tower.x, tower.y); assert.deepEqual([await modeOf(), await selected(page)], [null, "pfeil"]);
+  await page.keyboard.press(wallKey); await clickAt(page, tower.x, tower.y); assert.deepEqual([await modeOf(), await selected(page)], [null, "pfeil"]);
+  await page.keyboard.press(wallKey); await clickAt(page, wall.x, wall.y); assert.deepEqual([await modeOf(), await selected(page)], [null, "wall"]);
+  // Turm auf die Palisade: Es wird gebaut, der Baumodus bleibt, auch bei einem versehentlichen Doppelklick
+  await page.keyboard.press("q"); await page.mouse.dblclick(wall.px, wall.py);
+  assert.deepEqual(await page.evaluate(({ x, y }) => S.towers.filter(o => o.x === x && o.y === y).map(o => o.type), wall), ["pfeil"]); assert.equal(await modeOf(), "pfeil");
+  // Ungültiges Feld ohne eigenen Turm: Grund anzeigen, weiterbauen
+  await page.evaluate(() => { $("log").textContent = ""; }); const [px, py] = await page.evaluate(() => LANES[0].points[0]); await clickAt(page, px, py);
+  assert.match(await page.textContent("#log"), /müssen frei bleiben/); assert.equal(await modeOf(), "pfeil");
+  assert.deepEqual(page.errors, []);
+});
+
 test("Ungültiger Spielstand: Menü erscheint, neues Spiel startet", { skip }, async t => {
   const page = await open(t, base), key = "greiffenwald-td-v1-save";
   for (const raw of ["{}", '{"diff":"alt"}', "[]", "5", "{kaputt"]) {
