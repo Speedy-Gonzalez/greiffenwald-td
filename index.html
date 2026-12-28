@@ -1052,6 +1052,11 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(KEY + k)); } catch { return null; } },
   set(k, v) { try { v === null ? localStorage.removeItem(KEY + k) : localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* ohne Speicher spielbar */ } },
 };
+// Gespeichertes Spiel oder null; ein ungültiges wird verworfen
+function savedGame() {
+  const d = store.get("-save"); if (validSave(d)) return d;
+  store.set("-save", null); return null;
+}
 
 /* ============================ Ton ============================ */
 // Geräusche und Menümusik stehen in sound.js
@@ -1742,7 +1747,7 @@ function bests() {
 }
 // Ein neues Spiel verwirft das alte: dann erst nach zweitem Klick starten
 function chooseDiff(b) {
-  const loses = store.get("-save") || (started && !S.over && (S.wave || S.towers.length));
+  const loses = savedGame() || (started && !S.over && (S.wave || S.towers.length));
   if (!loses || b.dataset.sure) return start(b.dataset.diff);
   for (const o of $("sheet").querySelectorAll("[data-sure]")) disarm(o);
   b.dataset.sure = "1"; b.querySelector("small").innerHTML = '<span class="bad">Noch einmal klicken: Das bisherige Spiel geht verloren</span>';
@@ -1751,7 +1756,7 @@ function chooseDiff(b) {
 function disarm(b) { delete b.dataset.sure; b.querySelector("small").textContent = DIFFS[b.dataset.diff].note; }
 const diffButtons = () => Object.entries(DIFFS).map(([k, d]) => `<button type="button" data-diff="${k}">${d.name}<small>${d.note}</small></button>`).join("");
 function mainMenu() {
-  const s = store.get("-save"), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), running = started && !S.over;
+  const s = savedGame(), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), running = started && !S.over;
   openMenu(`<h1>Greiffenwald-TD</h1>
     <p>Aus dem Portal kommen 30 Wellen. Sie laufen über drei Runen zum Tor und dabei dreimal über den Fluss. Deine Türme bilden das Labyrinth: Versperre einer Brücke den Zugang, und die Gegner müssen einen Umweg nehmen.</p>
     <p>Achte auf den Rüstungstyp der nächsten Welle. Übriges Gold bringt nach jeder Welle 5% Zinsen, Bosse lassen Holz für die stärksten Ausbauten fallen.</p>
@@ -1874,7 +1879,7 @@ $("sheet").onclick = e => {
   if (b.dataset.swap) return net.send({ m: "swap", p: +b.dataset.swap });
   if (b.dataset.rdiff) return net.send({ m: "diff", diff: b.dataset.rdiff });
   if (b.dataset.diff) chooseDiff(b);
-  else if (b.dataset.act === "load") { quitNet(); const d = store.get("-save"); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== MAP_VERSION) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
+  else if (b.dataset.act === "load") { const d = savedGame(); if (!d) return mainMenu(); quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== MAP_VERSION) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
   else if (b.dataset.act === "resume") closeMenu();
   else if (b.dataset.act === "endless") act({ c: "endless" });
 };

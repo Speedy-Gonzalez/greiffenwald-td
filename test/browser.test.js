@@ -84,6 +84,27 @@ test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
+test("Ungültiger Spielstand: Menü erscheint, neues Spiel startet", { skip }, async t => {
+  const page = await open(t, base), key = "greiffenwald-td-v1-save";
+  for (const raw of ["{}", '{"diff":"alt"}', "[]", "5", "{kaputt"]) {
+    await page.evaluate(([k, raw]) => localStorage.setItem(k, raw), [key, raw]); await page.reload();
+    assert.equal(await page.locator('[data-diff="normal"]').count(), 1, `kein Menü bei ${raw}`);
+    assert.equal(await page.locator('[data-act="load"]').count(), 0);
+    await page.click('[data-diff="normal"]');                      // ohne Rückfrage, es geht nichts verloren
+    assert.ok(await page.isHidden("#menu")); const time = await page.evaluate(() => S.timer);
+    await page.waitForFunction(v => S.timer < v, time);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test("Spielstand von der alten Karte lässt sich im Menü fortsetzen", { skip }, async t => {
+  const page = await open(t, base);
+  await page.evaluate(() => store.set("-save", { diff: "normal", gold: 50, wood: 1, lives: 9, wave: 12, endless: false, kills: 99, towers: [["pfeil", 12, 5, 3, 4, 170, "first"], ["wall", 5, 5, 0, 0, 5, "first"]] }));
+  await page.reload(); await page.click('[data-act="load"]');
+  const s = await state(page); assert.deepEqual([s.wave, s.gold, s.lives, s.towers], [12, 225, 9, []]);
+  assert.deepEqual(page.errors, []);
+});
+
 test("Ohne Server: index.html direkt geöffnet", { skip }, async t => {
   const page = await open(t, pathToFileURL(path.join(__dirname, "../index.html")).href);
   await page.click('[data-act="coop"]');
