@@ -2,7 +2,7 @@
 /* Koop-Server: liefert die Spieldateien aus und führt je Raum die verbindliche Simulation. */
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { WebSocketServer } = require("ws");
-const { SIM_VERSION, TOWERS, DIFFS, AIMS, MAX_PLAYERS, createSim } = require("./sim.js");
+const { SIM_VERSION, TOWERS, DIFFS, AIMS, MAX_PLAYERS, MAX_XY, createSim } = require("./sim.js");
 
 // Nur diese Dateien sind von außen erreichbar
 const FILES = { "/": "index.html", "/index.html": "index.html", "/sim.js": "sim.js", "/net.js": "net.js", "/sound.js": "sound.js", "/fonts/fonts.css": "fonts/fonts.css" };
@@ -12,7 +12,6 @@ const HEADERS = {
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
   "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",
 };
-const MAX_XY = 127;                                         // grobe Grenze, genau prüft die Simulation
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // ohne I, O, 0, 1
 
 function startServer(opts = {}) {
@@ -85,12 +84,14 @@ function startServer(opts = {}) {
     const { room, player } = ws; if (!room) return;
     ws.room = ws.player = null;
     if (player.ws !== ws) return;               // wurde bereits durch eine neue Verbindung ersetzt
+    const i = room.players.indexOf(player), wasHost = room.started && hostOf(room) === i;
     player.ws = null; player.left = Date.now();
-    const i = room.players.indexOf(player);
     if (!room.started) { if (forGood) room.players.splice(i, 1); }
     else if (forGood) { player.gone = true; apply(room, -1, { c: "gone", p: i }); note(room, `${player.name} hat die Partie verlassen.`); }
     else { apply(room, -1, { c: "here", p: i, v: false }); note(room, `${player.name} ist getrennt und kann ${Math.round(graceMs / 60000) || 1} Minuten lang zurückkehren.`); }
-    if (room.players.every(p => p.gone)) rooms.delete(room.code); else sendRoom(room);
+    if (room.players.every(p => p.gone)) { rooms.delete(room.code); return; }
+    sendRoom(room); const next = room.players[hostOf(room)];
+    if (wasHost && next) note(room, `${next.name} ist jetzt Gastgeber${room.paused ? " und kann das Spiel fortsetzen" : ""}.`);
   }
 
   const inLobby = {
@@ -105,7 +106,7 @@ function startServer(opts = {}) {
       const room = typeof d.code === "string" && rooms.get(d.code.trim().toUpperCase());
       if (!room) { if (++ws.misses > 10) ws.close(1008); return "Diesen Raum gibt es nicht. Prüfe den Code."; }
       if (room.started) return "Diese Partie läuft schon.";
-      if (room.players.length >= MAX_PLAYERS) { const k = room.players.findIndex(p => !p.ws); if (k < 0) return "Der Raum ist voll."; room.players.splice(k, 1); }
+      if (room.players.length >= MAX_PLAYERS) { const k = room.players.findIndex(p => !p.ws); if (k < 0) return `Der Raum ist voll: Es passen höchstens ${MAX_PLAYERS} Spieler hinein.`; room.players.splice(k, 1); }
       seat(room, ws, name);
     },
     back(ws, d) {
@@ -119,10 +120,11 @@ function startServer(opts = {}) {
   };
   const inRoom = {
     diff(room, i, d) { if (i !== hostOf(room) || room.started || typeof d.diff !== "string" || !Object.hasOwn(DIFFS, d.diff)) return; room.diff = d.diff; sendRoom(room); },
-    swap(room, i, d) {                         // Positionen tauschen: Spieler d.p rückt einen Platz nach vorn
+    swap(room, i, d) {                         // die Spieler d.p und d.to tauschen ihre Positionen
       if (i !== hostOf(room)) return "Die Positionen verteilt der Gastgeber.";
-      if (room.started || !isInt(d.p, 1, room.players.length - 1)) return;
-      const q = room.players; [q[d.p - 1], q[d.p]] = [q[d.p], q[d.p - 1]]; sendRoom(room);
+      const q = room.players, last = q.length - 1;
+      if (room.started || !isInt(d.p, 0, last) || !isInt(d.to, 0, last) || d.p === d.to) return;
+      [q[d.p], q[d.to]] = [q[d.to], q[d.p]]; sendRoom(room);
     },
     start(room, i) {
       if (i !== hostOf(room)) return "Nur der Gastgeber kann starten.";
@@ -142,6 +144,7 @@ function startServer(opts = {}) {
       return apply(room, i, cmd);
     },
     pause(room, i, d) {
+      if (i !== hostOf(room)) return "Pausieren und fortsetzen kann nur der Gastgeber.";
       if (!room.started || typeof d.v !== "boolean" || room.paused === d.v) return;
       room.paused = d.v; sendRoom(room); note(room, `${room.players[i].name} ${d.v ? "hat pausiert." : "setzt das Spiel fort."}`);
     },

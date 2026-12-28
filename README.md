@@ -1,6 +1,6 @@
 # Greiffenwald-TD
 
-Tower Defense für einen Spieler oder im Koop für 2 bis 4 Spieler.
+Tower Defense für einen Spieler oder im Koop für 2 bis 12 Spieler.
 
 ## Allein spielen
 `index.html` im Browser öffnen. `sim.js`, `net.js`, `sound.js` und `fonts/` müssen daneben liegen.
@@ -41,7 +41,9 @@ Ein Rechner ist der Server, alle anderen brauchen nur einen Browser. Der Server-
 4. Alle öffnen `http://192.168.1.20:8080` mit der eigenen Adresse statt der im Beispiel. **Auch der Gastgeber am Server-Rechner**, nicht `localhost`: Der Einladungslink übernimmt die Adresse aus der Adresszeile. Steht dort `localhost` oder `127.0.0.1`, warnt die Lobby.
 5. Einer wählt „Gemeinsam spielen“ und öffnet einen Raum. Die anderen kommen über den Link oder den Raumcode dazu.
 
-Ein Raum fasst 4 Spieler. Sind es mehr, einfach mehrere Räume öffnen, sie laufen gleichzeitig auf demselben Server.
+Ein Raum fasst 12 Spieler. Sind es mehr, oder wollt ihr in kleineren Gruppen spielen, einfach mehrere Räume öffnen, sie laufen gleichzeitig auf demselben Server.
+
+Für große Runden ein paar Tipps: Der Gastgeber sollte jemand sein, der bis zum Schluss bleibt, denn nur er kann pausieren. Schwächere Mitspieler setzt er in der Lobby am besten neben erfahrene. Ruckelt es auf einem älteren Laptop, hilft es, näher heranzuzoomen und das Browserfenster zu verkleinern.
 
 **Wenn die Gäste nicht auf die Seite kommen:**
 - `http://` mit eintippen, manche Browser versuchen sonst `https://`.
@@ -74,32 +76,37 @@ Ohne Docker mit `HOST=127.0.0.1` starten, damit der Port nur für den Proxy erre
 Nach Änderungen an Spieldateien den Server neu starten.
 
 ## Regeln im Koop
-- Die Spielerzahl bestimmt die Karte. Jeder hat eine eigene Ecke mit eigenem Baugebiet und zwei Portalen. Alle Wege enden am Tor in der Mitte, rund ums Tor dürfen alle bauen. Die Leben sind gemeinsam.
+- Die Spielerzahl bestimmt die Karte. Jeder hat ein eigenes Baugebiet mit zwei Portalen. Alle Wege enden am Tor in der Mitte, rund ums Tor dürfen alle bauen.
 
 | Spieler | Karte | Felder | Gebiete |
 |---|---|---|---|
 | 2 | Herbstfurt | 61 × 33 | links, rechts |
 | 3 | Nebelmoor | 71 × 45 | oben links, oben rechts, unten |
 | 4 | Frostfeste | 81 × 51 | die vier Ecken |
+| 5 bis 8 | Moosgrund | 97 × 77 | oben und unten je vier |
+| 9 bis 12 | Dämmerheide | 145 × 77 | oben und unten je sechs |
+
+- Bleiben auf den beiden großen Karten Plätze leer, kommen dort keine Gegner, und alle dürfen dort bauen. Weil die Hilfe der Nachbarn fehlt, haben die Gegner dann etwas weniger Lebenspunkte.
+- Die Leben sind gemeinsam. Je Mitspieler kommt die Hälfte der Grundzahl dazu: auf Normal 30 Leben zu zweit, 50 zu viert, 130 zu zwölft.
 
 - Aus dem ersten Portal kommt die angekündigte Welle, aus dem zweiten eine kleinere Begleitwelle mit einer anderen Gegnerart.
-- Die Nummer ist der Platz in der Lobby. Der Gastgeber ändert die Reihenfolge mit „nach oben“.
-- Kopfgeld bekommt, wessen Turm den Gegner erledigt. Das Holz eines Bosses (3 statt 2) bekommt der Spieler, dessen Welle es ist. Wellenbonus und Zinsen bekommt jeder. Startgold, Kopfgeld und Leben sind um die Hälfte höher als allein.
+- Jeder hat eine Farbe und eine Nummer. Den Platz auf der Karte wählt der Gastgeber in der Lobby in der Liste hinter dem Namen, dabei tauschen zwei Spieler.
+- Kopfgeld bekommt, wessen Turm den Gegner erledigt. Das Holz eines Bosses (3 statt 2) bekommt der Spieler, dessen Welle es ist. Wellenbonus und Zinsen bekommt jeder. Startgold und Kopfgeld sind um die Hälfte höher als allein.
 - **Spezialisierung:** Ein Turm der höchsten Stufe bekommt für Gold und 1 Holz eine von zwei Spezialisierungen (Tasten 1 und 2), endgültig. Das gibt es nur im Koop.
 - **Karte bewegen:** Pfeiltasten, mit rechter oder mittlerer Maustaste ziehen oder in die Übersichtskarte klicken. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
-- Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel.
+- Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel. Ab 5 Spielern erscheinen sie nach einem Klick auf den Namen.
 - Aufwerten und verkaufen kann nur der Besitzer.
 - Mit gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein.
-- Die Welle kommt früher, wenn alle bereit sind (N). X setzt eine Markierung am Mauszeiger.
-- Pausieren darf jeder, das Tempo bestimmt der Gastgeber.
+- Die Welle kommt früher, sobald mehr als die Hälfte der verbundenen Spieler bereit ist (N). X setzt eine Markierung am Mauszeiger.
+- Pause und Tempo bestimmt der Gastgeber. Verliert er die Verbindung, übernimmt der nächste Spieler, bis er zurück ist.
 - Wer die Verbindung verliert, kann 2 Minuten lang zurückkehren. Danach gehen Gold, Türme und Baugebiet an die anderen, und die Wellen dieser Bahn sind nur noch halb so groß.
 
 ## Karten
-Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SOLO_POINTS`). Darstellung und Server richten sich danach, die Regeln für Änderungen stehen dort im Kommentar. Farben je Karte: `THEMES` in `index.html`. Gegnerstärke: `hp`, Gold: `gold`, Größe der Begleitwellen: `SIDE`, ihre Gegner: `ESCORTS`. Von den Koop-Karten steht nur die linke Hälfte oder das Viertel oben links da, `mirror()` spiegelt den Rest.
+Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SOLO_POINTS`). Darstellung und Server richten sich danach, die Regeln für Änderungen stehen dort im Kommentar. Farben je Karte: `THEMES` in `index.html`. Gegnerstärke: `hp`, Gold: `gold`, Größe der Begleitwellen: `SIDE`, ihre Gegner: `ESCORTS`. Von den Koop-Karten steht nur die linke Hälfte oder das Viertel oben links da, `mirror()` spiegelt den Rest. Welche Karte zu wie vielen Spielern gehört, entscheidet `mapFor()`, die Zahl der Leben `livesFor()`.
 Nach Änderungen `SIM_VERSION` erhöhen, bei der Einzelkarte auch `MAP_VERSION`; ältere Spielstände bekommen ihre Türme dann erstattet.
 
 ## Balancing messen
-`npm run balance` lässt künstliche Spieler (Bots) auf allen Karten und Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --karte 1 --stufe normal --bot passend,ohne-frost --partien 10`.
+`npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.
 Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich vor und nach einer Änderung, nicht die Siegquote für sich.
 
 ## Aufbau

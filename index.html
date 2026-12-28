@@ -47,6 +47,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: linear-gradient(#3e484d, #1d2326); box-shadow: inset 0 1px 0 #ffffff26, 0 1px 3px #000;
 }
 #top button:hover, #mSound:hover { color: var(--gold); }
+#top button:disabled { opacity: .55; color: inherit; cursor: default; }
 
 #stage { position: relative; min-height: 0; }
 #field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: manipulation; }
@@ -150,14 +151,26 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 #sheet .code { font: 700 34px/1.1 var(--display); letter-spacing: .12em; color: var(--gold); user-select: text; -webkit-user-select: text; }
 #sheet .crew { list-style: none; margin: 0 0 12px; padding: 0; }
 #sheet .crew li { padding: 3px 0; }
-.dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; box-shadow: 0 0 0 1px #000, 0 0 5px #0008; }
+#sheet .crew.many { columns: 2; column-gap: 18px; }
+#sheet .crew.many li { break-inside: avoid; padding: 1px 0; font-size: 15px; line-height: 1.25; display: flex; align-items: center; gap: 6px; }
+#sheet .crew.many li .dot { flex: none; margin: 0; }
+#sheet .crew .nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sheet .crew select { margin-left: 10px; padding: 1px 4px; font: inherit; font-size: 14px; color: var(--text); background: var(--pit); border: 1px solid #87693a; border-radius: 3px; }
+#sheet .crew.many select { margin-left: auto; flex: none; }
+.dot { display: inline-block; min-width: 18px; height: 18px; border-radius: 9px; margin-right: 6px; box-shadow: 0 0 0 1px #000, 0 0 5px #0008; color: #0b0f12; font: 700 13px/18px var(--body); text-align: center; vertical-align: 1px; }
 
-#players { position: absolute; left: 16px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; max-width: calc(100% - 250px); }
+#players { position: absolute; left: 16px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; max-width: calc(100% - 40px - var(--mini, 210px)); }
 #players[hidden] { display: none; }
-#mini { position: absolute; right: 16px; top: 10px; width: 210px; border: 2px solid #87693a; border-radius: 3px; box-shadow: 0 0 0 1px #000, 0 2px 8px #000; cursor: pointer; touch-action: none; }
+#mini { position: absolute; right: 16px; top: 10px; width: var(--mini, 210px); border: 2px solid #87693a; border-radius: 3px; box-shadow: 0 0 0 1px #000, 0 2px 8px #000; cursor: pointer; touch-action: none; }
 #mini[hidden] { display: none; }
 #players div { padding: 3px 10px; background: #0b0f12d9; border: 1px solid #57605a; border-radius: 3px; font-size: 15px; font-weight: 700; }
 #players div.off { opacity: .6; }
+#players.many { gap: 4px; }
+#players.many > div { padding: 2px 7px 2px 3px; font-size: 14px; }
+#players.many small { font-size: 13px; margin-left: 5px; font-variant-numeric: tabular-nums; }
+#players .who { display: inline-block; vertical-align: bottom; }
+#players.many .who { max-width: 105px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; padding: 1px; background: none; border: 0; font-size: 14px; font-weight: 700; }
+#players.many button.who:hover { color: var(--gold); }
 #players small { font-size: 14px; font-weight: 500; margin-left: 7px; }
 #players button { pointer-events: auto; margin-left: 5px; padding: 1px 6px; min-height: 0; font-size: 13px; line-height: 1.3; }
 #link { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); padding: 10px 18px; background: #0b0f12f2; border: 1px solid var(--gold); border-radius: 3px; font-weight: 700; pointer-events: none; }
@@ -314,8 +327,8 @@ const THEMES = [
   { ground: [146, 74, 160, 70, 176, 64], dirt: [126, 112, 100], water: [66, 30, 116, 34, 138, 12], fir: [158, 24, 0.17, 0.3], oak: [196, 20, 0.16, 0.5], bush: [190, 24, 0.16, 0.48], grass: [186, 24, 16, 52] },
 ];
 let W = 0, H = 0, LAND = [], LANES = [], SEGS = [], RIVERS = [], BRIDGES = [], PORTALS = [], RUNES = [], GATE = null, THEME = THEMES[0];
-function useMap(m) {
-  LAND = m.land; LANES = m.lanes; W = LAND[0].length; H = LAND.length; THEME = THEMES[m.theme];
+function useMap(m, players) {              // Bahnen freier Plätze gibt es nicht, weder im Spiel noch im Bild
+  LAND = m.land; LANES = m.lanes.filter(l => l.owner < players); W = LAND[0].length; H = LAND.length; THEME = THEMES[m.theme];
   const seen = new Set(), fresh = k => !seen.has(k) && !!seen.add(k), last = l => l.points[l.points.length - 1];
   SEGS = LANES.flatMap(l => l.points.slice(1).map((p, i) => [l.points[i], p])).filter(q => fresh(String(q)));
   PORTALS = LANES.map(l => l.points[0]); GATE = last(LANES[0]); RUNES = LANES.flatMap(l => l.points.slice(1, -1)).filter(p => fresh("r" + p));
@@ -327,9 +340,13 @@ function useMap(m) {
   });
 }
 function pathDist(x, y) {
-  let m = 99;
-  for (let i = 0; i < SEGS.length; i++) { const [ax, ay] = SEGS[i][0], [bx, by] = SEGS[i][1], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(x - ax - t * dx, y - ay - t * dy)); }
-  return m;
+  let m = 9801;
+  for (let i = 0; i < SEGS.length; i++) {
+    const [ax, ay] = SEGS[i][0], [bx, by] = SEGS[i][1], ox = Math.max(Math.min(ax, bx) - x, 0, x - Math.max(ax, bx)), oy = Math.max(Math.min(ay, by) - y, 0, y - Math.max(ay, by));
+    if (ox * ox + oy * oy >= m) continue;                  // schon das Rechteck um den Abschnitt ist weiter weg
+    const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))), ex = x - ax - t * dx, ey = y - ay - t * dy; m = Math.min(m, ex * ex + ey * ey);
+  }
+  return Math.sqrt(m);
 }
 const riverRow = (r, y) => { y = Math.max(0, Math.min(H - 1, y)); const i = Math.min(H - 2, Math.floor(y)); return r[i] + (r[i + 1] - r[i]) * (y - i); };
 const riverX = (y, k = 0) => { const r = RIVERS[k]; return (riverRow(r, y - 0.7) + riverRow(r, y - 0.25) + riverRow(r, y + 0.25) + riverRow(r, y + 0.7)) / 4; };
@@ -966,8 +983,11 @@ function paintTerrain({ w, h, s, ox, oy, dpr }) {
 let S = null, me = 0;                  // Spielstand; eigene Spielernummer (allein immer 0)
 let started = false;                   // läuft ein Einzelspiel?
 let FX = [], DECALS = [];              // reine Optik, nicht Teil des Spielstands
-const PCOL = ["#4aa8ff", "#ff8a3c", "#e26bff", "#35e0c8"], SHARED = "#c9ced2";   // Spielerfarben
-const ownerOf = lane => MAPS[S.map].lanes[lane].owner;
+// Spielerfarben, dazu überall die Spielernummer: Zwölf Farben allein sind schwer auseinanderzuhalten
+const PCOL = ["#4aa8ff", "#ff8a3c", "#e26bff", "#35e0c8", "#ffe14a", "#ff4d5e", "#a6f04a", "#7d6bff", "#ffb3d1", "#b5794a", "#2fb457", "#e0389a"], SHARED = "#c9ced2";
+const ownerOf = lane => sim.lanes[lane].owner;
+const numbered = p => `${p + 1} ${nameOf(p)}`;
+function badge(p) { const e = document.createElement("span"); e.className = "dot"; e.style.background = PCOL[p]; e.textContent = p + 1; return e; }
 const mine = () => S.players[me] || S.players[0], coop = () => !!net.room;
 const id = (x, y) => y * W + x;
 const isTower = o => !!o && o.lvl !== undefined, myTower = o => isTower(o) && mayUse(me, o);
@@ -1080,10 +1100,10 @@ let mode = null, sel = null, hover = null, preview = null, speed = 1, paused = f
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Karte zum Spielstand einstellen; nach jedem Wechsel von S aufrufen
-let mapNo = 0, LANTERNS = [], ROCKS = [], FLIES = [], EDGES = [], RUNE_NO = [];
+let mapNo = 0, seats = 0, LANTERNS = [], ROCKS = [], FLIES = [], EDGES = [], RUNE_NO = [];
 function syncMap() {
-  if (S.map === mapNo) { if (cam && !joined) { goHome(); placeCam(); } return; }
-  mapNo = S.map; useMap(MAPS[mapNo]); hover = preview = null;
+  if (S.map === mapNo && S.players.length === seats) { if (cam && !joined) { goHome(); placeCam(); } return; }
+  mapNo = S.map; seats = S.players.length; useMap(MAPS[mapNo], seats); hover = preview = null;
   LANTERNS = BRIDGES.flatMap(([x, y, w]) => [[x - 0.85, y - 0.75], [x + w - 0.15, y - 0.75]]);
   ROCKS = LAND.flatMap((l, y) => [...l].flatMap((c, x) => "otr".includes(c) ? [{ x, y, c }] : [])).map((o, i) => ({ ...o, v: i % 3 }));   // feste Hindernisse
   // Runen zählen je Spieler neu
@@ -1100,7 +1120,7 @@ let ground0 = null;                    // Ausschnitt, für den das Gelände gema
 let maxDpr = 2, slow = 0, sizeKey = "", resizeT = 0;
 const BAR = 38;                        // Platz für die Spielerleiste
 function resize() {
-  const r = $("stage").getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, maxDpr), key = [r.width, r.height, dpr, mapNo].join();
+  const r = $("stage").getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, maxDpr), key = [r.width, r.height, dpr, mapNo, seats].join();
   if (!r.width || !r.height || key === sizeKey) return;
   sizeKey = key;
   cv.width = r.width * dpr; cv.height = r.height * dpr;
@@ -1108,18 +1128,18 @@ function resize() {
   forgetSizes();
   const s = Math.min(r.width / (W - 0.6), r.height / (H - 0.2)) * dpr;
   view = { s, dpr, w: cv.width, h: cv.height, ox: (cv.width - W * s) / 2 + s / 2, oy: (cv.height - H * s) / 2 + s / 2 };
-  const spec = { w: cv.width, h: cv.height, s, ox: view.ox, oy: view.oy, dpr, map: mapNo }, show = b => { if (key === sizeKey) showTerrain(b, spec); };
+  const spec = { w: cv.width, h: cv.height, s, ox: view.ox, oy: view.oy, dpr, map: mapNo, players: seats }, show = b => { if (key === sizeKey) showTerrain(b, spec); };
   if (painters.length && terrain) order({ terrain: spec, prio: 9, done: b => show(b.c), fail: () => show(paintTerrain(spec)) }); else show(paintTerrain(spec));       // beim Laden direkt, das geht am schnellsten
 }
 function showTerrain(b, spec) { if (terrain && terrain.close) terrain.close(); terrain = b; ground0 = spec; miniBack = null; }
 
 /* ---- Kamera für die großen Koop-Karten. cam: Feld in der Bildmitte und Zoomstufe; die Einzelkarte passt immer ganz ins Bild ---- */
-const ZOOMS = [1, 1.4, 1.9, 2.6, 3.5];          // Vielfache von „ganze Karte sichtbar“
+const ZOOMS = [1, 1.4, 1.9, 2.6, 3.5];          // Stufe 0: ganze Karte sichtbar, darüber Vielfache davon auf einer Karte mit 81 Feldern Breite
 let cam = null, pan = null, pointer = null;
 const keysDown = new Set(), touches = new Map();
-const big = () => mapNo > 1;
+const big = () => mapNo > 1, zoomAt = z => z ? ZOOMS[z] * Math.max(1, W / 81, H / 51) : 1;
 function placeCam() {
-  const { width: w, height: h } = cv, dpr = Math.min(devicePixelRatio || 1, maxDpr), s = Math.min(w / (W - 0.6), (h - BAR * dpr) / (H - 0.2)) * ZOOMS[cam.z], old = view.s;
+  const { width: w, height: h } = cv, dpr = Math.min(devicePixelRatio || 1, maxDpr), s = Math.min(w / (W - 0.6), (h - BAR * dpr) / (H - 0.2)) * zoomAt(cam.z), old = view.s;
   // Nicht über den Rand hinaus; ist die Karte schmaler als das Fenster, bleibt sie in der Mitte
   const hold = (v, half, lo, hi) => hi - lo <= half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, v));
   cam.x = hold(cam.x, w / 2 / s, -1, W); cam.y = hold(cam.y, h / 2 / s, -1 - BAR * dpr / s, H);
@@ -1134,7 +1154,7 @@ function goHome() {                      // auf das eigene Gebiet
 function moveCam(x, y) { if (!cam) return; cam.x = x; cam.y = y; placeCam(); }
 function zoomCam(step, px = view.w / 2, py = view.h / 2) {      // px, py: Bildpunkt, der stehen bleibt
   const z = Math.max(0, Math.min(ZOOMS.length - 1, cam.z + step)); if (z === cam.z) return;
-  const x = (px - view.ox) / view.s, y = (py - view.oy) / view.s, k = ZOOMS[z] / ZOOMS[cam.z];
+  const x = (px - view.ox) / view.s, y = (py - view.oy) / view.s, k = zoomAt(z) / zoomAt(cam.z);
   cam = { x: x + (cam.x - x) / k, y: y + (cam.y - y) / k, z }; placeCam();
 }
 function aimPointer() {                  // nach einer Kamerabewegung zeigt die Maus auf ein anderes Feld
@@ -1149,11 +1169,11 @@ function scrollKeys(dt) {
 }
 // Gelände einmal für die ganze Karte: sofort grob, dann fein aus dem Hintergrund-Thread
 function paintBigMap() {
-  const key = mapNo, pad = 2, spec = s => ({ w: Math.ceil((W + 2 * pad) * s), h: Math.ceil((H + 2 * pad) * s), s, ox: (pad + 0.5) * s, oy: (pad + 0.5) * s, dpr: 1, map: mapNo });
+  const key = `${mapNo}/${seats}`, now = () => `${mapNo}/${seats}`, pad = 2, spec = s => ({ w: Math.ceil((W + 2 * pad) * s), h: Math.ceil((H + 2 * pad) * s), s, ox: (pad + 0.5) * s, oy: (pad + 0.5) * s, dpr: 1, map: mapNo, players: seats });
   const fine = spec(Math.min(48, Math.sqrt(9e6 / ((W + 2 * pad) * (H + 2 * pad))))), rough = spec(8);
   showTerrain(ground(rough.w, rough.h, rough.s, rough.ox, rough.oy, 1), { ...rough, s: rough.s / 2, ox: rough.ox / 2, oy: rough.oy / 2, w: rough.w / 2, h: rough.h / 2 });      // ground() malt in halber Auflösung
-  if (painters.length) order({ terrain: fine, prio: 9, done: b => { if (key === mapNo) showTerrain(b.c, fine); else b.c.close(); }, fail: () => {} });
-  else setTimeout(() => { if (key === mapNo) showTerrain(paintTerrain(spec(26)), spec(26)); }, 50);
+  if (painters.length) order({ terrain: fine, prio: 9, done: b => { if (key === now()) showTerrain(b.c, fine); else b.c.close(); }, fail: () => {} });
+  else setTimeout(() => { if (key === now()) showTerrain(paintTerrain(spec(26)), spec(26)); }, 50);
 }
 // Sichtbare Felder mit etwas Rand: links, oben, rechts, unten
 const seen = (m = 0) => [-view.ox / view.s - m, -view.oy / view.s - m, (view.w - view.ox) / view.s + m, (view.h - view.oy) / view.s + m];
@@ -1164,10 +1184,12 @@ function drawMini(now) {
   const c = $("mini"); if (c.hidden !== !(big() && joined)) c.hidden = !c.hidden;
   if (c.hidden || !terrain || now - miniT < 80) return;
   miniT = now; const k = 4, w = W * k, h = H * k, g = c.getContext("2d"), dot = (x, y, r, col) => { g.fillStyle = col; g.fillRect(x - r, y - r, r * 2, r * 2); };
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; $("stage").style.setProperty("--mini", W > 100 ? "290px" : "210px"); }
   if (!miniBack) { miniBack = newCanvas(w, h); const q = ground0.s; miniBack.getContext("2d").drawImage(terrain, ground0.ox - q / 2, ground0.oy - q / 2, W * q, H * q, 0, 0, w, h); }
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(miniBack, 0, 0); g.fillStyle = "#0004"; g.fillRect(0, 0, w, h); g.setTransform(k, 0, 0, k, k / 2, k / 2);
   LANES.forEach((l, i) => dot(...l.points[0], 1.1, PCOL[l.owner])); dot(...GATE, 1.3, "#f4c542");
+  g.font = `700 ${Math.max(5, H / 11)}px 'Alegreya Sans', sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 1; g.strokeStyle = "#0b0f12";
+  S.players.forEach((_, i) => { const z = MAPS[mapNo].zones && MAPS[mapNo].zones[i][0]; if (z) { const x = (z[0] + z[2]) / 2, y = (z[1] + z[3]) / 2; g.strokeText(i + 1, x, y); g.fillStyle = PCOL[i]; g.fillText(i + 1, x, y); } });
   for (const t of S.towers) dot(t.x, t.y, 0.5, t.owner < 0 ? SHARED : PCOL[t.owner]);
   for (const o of S.creeps) dot(o.x, o.y, o.boss ? 1.4 : 0.6, o.boss ? "#ff2a1a" : "#ff6a4a");
   for (const p of pings) { const q = (now - p.t) / 830 % 1; g.strokeStyle = PCOL[p.p]; g.lineWidth = 0.6; g.beginPath(); g.arc(p.x, p.y, 1 + q * 4, 0, TAU); g.stroke(); }
@@ -1182,7 +1204,7 @@ function startPainters() {
   try {
     const main = `onmessage = ({ data: d }) => {
       try {
-        if (d.terrain) { useMap(MAPS[d.terrain.map]); const c = paintTerrain(d.terrain).transferToImageBitmap(); return postMessage({ c }, [c]); }
+        if (d.terrain) { useMap(MAPS[d.terrain.map], d.terrain.players); const c = paintTerrain(d.terrain).transferToImageBitmap(); return postMessage({ c }, [c]); }
         lend = true; const b = bakeJob(d); lend = false; const { data } = b.c.getContext("2d").getImageData(0, 0, ...b.size); b.c = null; b.pixels = data; postMessage(b, [data.buffer]);
       } catch (e) { postMessage({ error: String(e) }); }
     };`;
@@ -1426,8 +1448,10 @@ function drawZones() {                   // Umrisse der Baugebiete, Name am Port
     for (const [x0, y0, x1, y1] of edges) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); } ctx.stroke();
   });
   ctx.font = "700 0.46px 'Alegreya Sans', sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 0.12; ctx.lineJoin = "round"; ctx.strokeStyle = "#0b0f12";
-  LANES.forEach(({ points: [[x, y]], owner: k }) => { const w = ctx.measureText(nameOf(k)).width / 2, X = Math.max(w - 0.4, Math.min(W - 0.6 - w, x)); ctx.strokeText(nameOf(k), X, y + 0.95); ctx.fillStyle = PCOL[k]; ctx.fillText(nameOf(k), X, y + 0.95); });
+  LANES.forEach(({ points: [[x, y]], owner: k }) => { const name = numbered(k), w = ctx.measureText(name).width / 2, X = Math.max(w - 0.4, Math.min(W - 0.6 - w, x)); ctx.strokeText(name, X, y + 0.95); ctx.fillStyle = PCOL[k]; ctx.fillText(name, X, y + 0.95); });
 }
+// Spielernummer als kleines Schild, wo die Farbe allein nicht reicht
+function plate(k, x, y) { ctx.save(); ell(ctx, x, y, 0.17, 0.17, "#0b0f12"); ell(ctx, x, y, 0.14, 0.14, PCOL[k]); ctx.fillStyle = "#0b0f12"; ctx.font = "700 0.23px 'Alegreya Sans', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(k + 1, x, y + 0.015); ctx.restore(); }
 let vignette = null;
 function draw(now) {
   const { s, ox, oy } = view, t = still ? 0 : now / 1000, dt = Math.min(0.1, (now - lastDraw) / 1000), world = () => ctx.setTransform(s, 0, 0, s, ox, oy); lastDraw = now; bakeUntil = performance.now() + 7;
@@ -1466,7 +1490,8 @@ function draw(now) {
       if (o.lvl > 1) { ctx.strokeStyle = METAL[o.lvl]; ctx.globalAlpha = 0.55 + Math.sin(t * 2.5 + o.x) * 0.2; ctx.lineWidth = 0.035; ctx.setLineDash([0.12, 0.08]); ctx.lineDashOffset = -t * 0.25; ctx.beginPath(); ctx.ellipse(0, 0.25, 0.54, 0.27, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; if (o.lvl > 2) glow(ctx, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
       if (a < 1) { ctx.translate(0, 0.4); ctx.scale(2 - b, Math.max(0.05, b)); ctx.translate(0, -0.4); }
       if (joined) { ctx.strokeStyle = o.owner < 0 ? SHARED : PCOL[o.owner]; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.ellipse(0, 0.27, 0.49, 0.22, 0, 0, TAU); ctx.stroke(); }
-      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); for (let i = 0; i < o.lvl; i++) orb(ctx, -0.08 * (o.lvl - 1) + i * 0.16, 0.41, 0.055, 0.055, "#f4c542"); if (o.spec !== undefined) { glow(ctx, 0, 0.36, 0.4, SPEC_COL[o.spec], 0.7, 0.22); crystal(ctx, 0.36, 0.36, 0.05, 0.2, SPEC_COL[o.spec], 0.1); } if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25); }
+      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); for (let i = 0; i < o.lvl; i++) orb(ctx, -0.08 * (o.lvl - 1) + i * 0.16, 0.41, 0.055, 0.055, "#f4c542"); if (o.spec !== undefined) { glow(ctx, 0, 0.36, 0.4, SPEC_COL[o.spec], 0.7, 0.22); crystal(ctx, 0.36, 0.36, 0.05, 0.2, SPEC_COL[o.spec], 0.1); } if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25);
+      if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, -0.36, 0.3); }      // außerhalb des eigenen Gebiets steht dabei, wem er gehört
     else {
       const z = creepZoom(o), grow = Math.min(1, 0.15 + (S.time - (o.born ?? -9)) * 2.2); o.face = (o.face ?? o.dir) + (o.dir - (o.face ?? o.dir)) * Math.min(1, dt * 12); ctx.save(); ctx.scale(z * grow, z * grow); if (grow < 1) glow(ctx, 0, -0.15, 0.6, "#a85cff", 1 - grow); drawCreep(ctx, o, t); ctx.restore();
       if (o.slowT > 0) { glow(ctx, 0, 0.12, 0.45 * z, "#5cc4ff", 0.7, 0.25 * z); for (const x of [-0.17, 0.02, 0.19]) crystal(ctx, x * z, 0.2 * z, 0.035, 0.15, "#8fdcff", x * 0.2); }
@@ -1528,10 +1553,11 @@ function drawMates(now, t) {
   pending = pending.filter(p => p.until > now); for (const p of pending) ghost(p.type, p.x, p.y, 0.6);
   cursors.forEach((c, i) => {
     if (!c || i === me || !S.players[i] || !S.players[i].here) return;
-    ghost(c.t, c.x, c.y, 0.4); ctx.strokeStyle = PCOL[i]; ctx.lineWidth = 0.05; ctx.strokeRect(c.x - 0.5, c.y - 0.5, 1, 1);
+    ghost(c.t, c.x, c.y, 0.4); ctx.strokeStyle = PCOL[i]; ctx.lineWidth = 0.05; ctx.strokeRect(c.x - 0.5, c.y - 0.5, 1, 1); plate(i, c.x - 0.36, c.y - 0.36);
   });
   pings = pings.filter(p => now - p.t < 2500);
   for (const p of pings) for (let i = 0; i < 2; i++) { const q = ((now - p.t) / 830 + i / 2) % 1; ctx.globalAlpha = 1 - q; ctx.strokeStyle = PCOL[p.p]; ctx.lineWidth = 0.09; ctx.beginPath(); ctx.arc(p.x, p.y, 0.2 + q, 0, TAU); ctx.stroke(); }
+  ctx.globalAlpha = 1; for (const p of pings) plate(p.p, p.x, p.y);
   ctx.globalAlpha = 1;
 }
 function paintPortrait(now) {
@@ -1547,19 +1573,29 @@ function curPaths() { if (pathOf !== sim.fields) { pathOf = sim.fields; pathCach
 /* ============================ Oberfläche ============================ */
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nameOf = p => net.room && net.room.players[p] ? net.room.players[p].name : "Mitspieler";
-const SPOT = { 2: ["links", "rechts"], 3: ["oben links", "oben rechts", "unten"], 4: ["oben links", "oben rechts", "unten links", "unten rechts"] }, GIFTS = [[25, 0], [100, 0], [0, 1]];
-let playersSig = "";
+const SPOT = { 2: ["links", "rechts"], 3: ["oben links", "oben rechts", "unten"], 4: ["oben links", "oben rechts", "unten links", "unten rechts"] };
+// Lage des Platzes k bei n Spielern; auf den großen Karten liegen die Plätze in zwei Reihen
+function spotOf(k, n) {
+  if (SPOT[n]) return SPOT[n][k];
+  const m = MAPS[mapFor(n)], [x0, y0] = m.zones[k][0], cols = m.zones.length / 2;
+  return `${y0 > 1 ? "unten" : "oben"}, ${Math.floor(x0 / (m.land[0].length / cols)) + 1}. von links`;
+}
+const GIFTS = [[25, 0], [100, 0], [0, 1]];
+let playersSig = "", giveTo = -1;             // giveTo: Spieler, dessen Schenk-Knöpfe bei großer Runde aufgeklappt sind
 function renderPlayers() {
   const box = $("players"); box.hidden = !joined;
   if (!joined) return;
   // Nur bei Bedarf neu aufbauen, sonst gingen Klicks auf die Knöpfe verloren
-  const sig = [me, mapNo, ...S.players.map((q, i) => nameOf(i) + q.gone)].join("|");
+  const many = S.players.length > 4; if (giveTo >= 0 && (!many || !S.players[giveTo] || S.players[giveTo].gone)) giveTo = -1;
+  const sig = [me, mapNo, giveTo, mine().gone, ...S.players.map((q, i) => nameOf(i) + q.gone)].join("|");
   if (sig !== playersSig) {
     playersSig = sig;
+    box.classList.toggle("many", many);
     box.replaceChildren(...S.players.map((q, i) => {
-      const d = document.createElement("div"), dot = document.createElement("span"), more = document.createElement("small");
-      dot.className = "dot"; dot.style.background = PCOL[i]; d.append(dot, nameOf(i) + (i === me ? " (du)" : ""), more);
-      if (i !== me && !q.gone && !mine().gone) for (const [gold, wood] of GIFTS) {
+      const d = document.createElement("div"), more = document.createElement("small"), can = i !== me && !q.gone && !mine().gone, name = document.createElement(many && can ? "button" : "span");
+      name.className = "who"; name.append(badge(i), many && i === me ? "Du" : nameOf(i) + (i === me ? " (du)" : "")); d.append(name, more);
+      if (many && can) { name.type = "button"; name.dataset.open = i; name.title = `${nameOf(i)}: Gold oder Holz schicken`; name.setAttribute("aria-expanded", i === giveTo); }
+      if (can && (!many || i === giveTo)) for (const [gold, wood] of GIFTS) {
         const b = document.createElement("button"); b.type = "button"; b.textContent = gold ? `+${gold}` : "+1 H"; b.dataset.to = i; b.dataset.gold = gold; b.dataset.wood = wood;
         b.title = `${gold ? `${gold} Gold` : "1 Holz"} an ${nameOf(i)} schicken`; b.setAttribute("aria-label", b.title); d.append(b);
       }
@@ -1567,12 +1603,12 @@ function renderPlayers() {
     }));
   }
   S.players.forEach((q, i) => {
-    const d = box.children[i], text = q.gone ? "ausgeschieden" : `${q.gold} Gold${q.wood ? `, ${q.wood} Holz` : ""}${!q.here ? ", getrennt" : q.ready ? ", bereit ✓" : ""}`;
+    const d = box.children[i], text = many ? q.gone ? "weg" : `${q.gold}${q.wood ? ` · ${q.wood} H` : ""}${!q.here ? " getrennt" : q.ready ? " ✓" : ""}` : q.gone ? "ausgeschieden" : `${q.gold} Gold${q.wood ? `, ${q.wood} Holz` : ""}${!q.here ? ", getrennt" : q.ready ? ", bereit ✓" : ""}`;
     d.className = q.here ? "" : "off"; const m = d.querySelector("small"); if (m.textContent !== text) m.textContent = text;
-    for (const b of d.querySelectorAll("button")) b.disabled = S.over || mine().gold < +b.dataset.gold || mine().wood < +b.dataset.wood;
+    for (const b of d.querySelectorAll("[data-to]")) b.disabled = S.over || mine().gold < +b.dataset.gold || mine().wood < +b.dataset.wood;
   });
 }
-$("players").onclick = e => { const b = e.target.closest("button"); if (b) { act({ c: "send", to: +b.dataset.to, gold: +b.dataset.gold, wood: +b.dataset.wood }); b.blur(); } };
+$("players").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.open) { giveTo = giveTo === +b.dataset.open ? -1 : +b.dataset.open; renderPlayers(); } else { act({ c: "send", to: +b.dataset.to, gold: +b.dataset.gold, wood: +b.dataset.wood }); b.blur(); } };
 let logLines = [];
 function say(text, cls = "") { logLines.push({ text, cls, until: performance.now() + 5000 }); logLines = logLines.slice(-5); renderLog(); }
 function renderLog() { $("log").replaceChildren(...logLines.map(l => { const d = document.createElement("div"); d.className = l.cls; d.textContent = l.text; return d; })); }
@@ -1718,6 +1754,8 @@ function ui() {
   $("rGold").textContent = mine().gold; $("rWood").textContent = mine().wood; $("rLives").textContent = S.lives;
   $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${LAST_WAVE}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
+  $("bPause").disabled = joined && !isHost(); $("bPause").title = $("bPause").disabled ? "Pausieren und fortsetzen kann nur der Gastgeber" : "";
+  $("next").title = joined ? "Die Welle kommt früher, sobald die Mehrheit bereit ist" : "";
   const items = [];
   for (let n = S.wave + 1; n <= S.wave + 4 && (S.endless || n <= LAST_WAVE); n++) {
     const w = waveInfo(n), li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
@@ -1728,7 +1766,7 @@ function ui() {
   nb.disabled = !!S.spawn || none || S.over;
   if (joined && !nb.disabled) {
     const on = S.players.filter(q => q.here && !q.gone);
-    nb.textContent = `${mine().ready ? "Bereit ✓" : "Bereit?"} (N) ${on.filter(q => q.ready).length}/${on.length}${S.timer !== null ? `, noch ${Math.ceil(S.timer)} s` : ""}`;
+    nb.textContent = `${mine().ready ? "Bereit ✓" : "Bereit?"} (N) ${on.filter(q => q.ready).length}/${quorum(on.length)}${S.timer !== null ? `, noch ${Math.ceil(S.timer)} s` : ""}`;
   } else nb.textContent = none ? "Letzte Welle läuft" : S.spawn ? "Welle rückt an" : S.timer !== null ? `Welle rufen (N), noch ${Math.ceil(S.timer)} s` : "Nächste Welle rufen (N)";
   renderCard(); renderInfo();
   const now = performance.now();
@@ -1763,7 +1801,7 @@ function mainMenu() {
     ${top.length ? `<p class="gold">Bestleistung: ${top.map(k => `${DIFFS[k].name} Welle ${+best[k]}`).join(" · ")}</p>` : ""}
     ${running ? `<div class="row"><button type="button" class="main" data-act="resume">Weiterspielen</button></div>` : s ? `<div class="row"><button type="button" class="main" data-act="load">Spiel fortsetzen<small>${DIFFS[s.diff].name}, nach Welle ${+s.wave}, ${+s.lives} Leben</small></button></div>` : ""}
     <div class="row">${diffButtons()}</div>
-    <div class="row"><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis 4 Spieler, eigene Karten und Wellen</small></button></div>`);
+    <div class="row"><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
 function start(diff) { quitNet(); S = sim.reset(diff); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
@@ -1816,7 +1854,7 @@ function sendPing() { if (joined && hover) net.send({ m: "ping", x: hover[0], y:
 function coopMenu(code = "") {
   if (!online) return openMenu(`<h1>Gemeinsam spielen</h1><p>Dafür muss das Spiel von einem Koop-Server geladen werden. Wie man ihn startet, steht in der README.</p><div class="row"><button type="button" data-act="main">Zurück</button></div>`);
   openMenu(`<h1>Gemeinsam spielen</h1>
-    <p>2 bis 4 Spieler verteidigen gemeinsam ein Tor, je nach Anzahl auf einer anderen großen Karte. Jeder hat ein eigenes Gebiet mit zwei Portalen und gemischten Wellen, rund ums Tor bauen alle gemeinsam. Voll ausgebaute Türme lassen sich spezialisieren. Gold und Holz könnt ihr euch schicken.</p>
+    <p>2 bis ${MAX_PLAYERS} Spieler verteidigen gemeinsam ein Tor, je nach Anzahl auf einer anderen großen Karte. Jeder hat ein eigenes Gebiet mit zwei Portalen und gemischten Wellen, rund ums Tor bauen alle gemeinsam. Voll ausgebaute Türme lassen sich spezialisieren. Gold und Holz könnt ihr euch schicken.</p>
     <div class="row"><label>Dein Name<input id="iName" maxlength="16" autocomplete="nickname"></label><label>Raumcode zum Beitreten<input id="iCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></label></div>
     <p id="merr" class="bad" role="alert" style="margin:10px 0 0"></p>
     <div class="row"><button type="button" data-act="join">Raum beitreten</button><button type="button" data-act="create">Neuen Raum öffnen</button><button type="button" data-act="main">Zurück</button></div>`);
@@ -1833,12 +1871,14 @@ function enter(kind) {
 }
 const isHost = () => net.room.host === me;
 function crew(list, lobby = false) {                   // Namen kommen von anderen Spielern: nur als Text einsetzen
+  const here = net.room.players.filter(q => q.here); list.classList.toggle("many", net.room.players.length > 4);
   list.replaceChildren(...net.room.players.map((p, i) => {
-    const li = document.createElement("li"), dot = document.createElement("span"); dot.className = "dot"; dot.style.background = PCOL[i];
-    li.append(dot, p.name + (i === me ? " (du)" : "") + (i === net.room.host ? ", Gastgeber" : "") + (p.here ? "" : ", getrennt"));
-    const here = net.room.players.filter(q => q.here), spot = SPOT[here.length] && SPOT[here.length][here.indexOf(p)];
-    if (lobby && here.length > 1 && spot) { const r = document.createElement("small"); r.textContent = ` ${spot}`; r.style.marginLeft = "8px"; li.append(r); }
-    if (lobby && isHost() && i) { const b = document.createElement("button"); b.type = "button"; b.dataset.swap = i; b.textContent = "▲ nach oben"; b.style.cssText = "margin-left:10px;padding:2px 8px;min-height:0;font-size:14px;flex:none"; li.append(b); }
+    const li = document.createElement("li"), nick = document.createElement("span"), at = here.indexOf(p); nick.className = "nick";
+    nick.textContent = p.name + (i === me ? " (du)" : "") + (i === net.room.host ? ", Gastgeber" : "") + (p.here ? "" : ", getrennt"); li.append(badge(i), nick);
+    if (!lobby || here.length < 2 || at < 0) return li;
+    if (!isHost()) { const o = document.createElement("small"); o.textContent = spotOf(at, here.length); o.style.marginLeft = "8px"; li.append(o); return li; }
+    const pick = document.createElement("select"); pick.dataset.swap = i; pick.setAttribute("aria-label", `Platz von ${p.name}`);     // tauscht mit dem, der dort sitzt
+    pick.append(...here.map((q, k) => new Option(spotOf(k, here.length), net.room.players.indexOf(q), k === at, k === at))); li.append(pick);
     return li;
   }));
 }
@@ -1849,14 +1889,14 @@ function lobbyMenu() {
     <div class="row" style="margin:0 0 12px"><label>Einladungslink<input id="iLink" readonly></label><button type="button" data-act="copy" style="flex:0 1 140px">Link kopieren</button></div>
     ${isLocal ? `<p id="local"><b class="gold">Der Link funktioniert nur auf diesem Computer.</b> Für andere Rechner öffne das Spiel über die Netzwerkadresse des Servers statt über ${location.hostname} und lade von dort ein.</p>` : ""}
     <ul class="crew" id="crew"></ul>
-    <p style="margin:0">Karte: <b class="gold">${MAPS[n].name}</b>${n > 1 ? "" : " (ab 2 Spielern gibt es eigene Karten)"}. Schwierigkeit: <b class="gold">${DIFFS[d.diff].name}</b>${host ? "" : ". Der Gastgeber wählt, verteilt die Positionen und startet."}</p>
-    ${host ? `<div class="row">${Object.entries(DIFFS).map(([k, o]) => `<button type="button" data-rdiff="${k}" aria-pressed="${k === d.diff}" class="${k === d.diff ? "main" : ""}">${o.name}<small>${o.note.replace(/^\d+/, Math.round(o.lives * MAPS[n].lives))}</small></button>`).join("")}</div>` : ""}
+    <p style="margin:0">Karte: <b class="gold">${MAPS[mapFor(n)].name}</b>${n > 1 ? "" : " (ab 2 Spielern gibt es eigene Karten)"}. Schwierigkeit: <b class="gold">${DIFFS[d.diff].name}</b>${host ? "" : ". Der Gastgeber wählt, verteilt die Positionen und startet."}</p>
+    ${host ? `<div class="row">${Object.entries(DIFFS).map(([k, o]) => `<button type="button" data-rdiff="${k}" aria-pressed="${k === d.diff}" class="${k === d.diff ? "main" : ""}">${o.name}<small>${o.note.replace(/^\d+/, livesFor(k, n))}</small></button>`).join("")}</div>` : ""}
     <p id="merr" class="bad" role="alert" style="margin:10px 0 0"></p>
     <div class="row">${host ? `<button type="button" class="main" data-act="go">Partie starten<small>${n === 1 ? "Noch bist du allein" : `${n} Spieler`}</small></button>` : ""}<button type="button" data-act="leave">Raum verlassen</button></div>`, "lobby");
   crew($("crew"), true); $("iLink").value = `${location.origin}${location.pathname}?raum=${d.code}`; $("iLink").onfocus = e => e.target.select();
 }
 function pauseMenu() {
-  openMenu(`<h1>Greiffenwald-TD</h1><p>Die Partie läuft weiter, solange niemand pausiert.</p><p>Raumcode: <b class="gold">${esc(net.room.code)}</b></p><ul class="crew" id="crew"></ul>
+  openMenu(`<h1>Greiffenwald-TD</h1><p>Die Partie läuft weiter, solange ${isHost() ? "du sie nicht pausierst" : "der Gastgeber sie nicht pausiert"}.</p><p>Raumcode: <b class="gold">${esc(net.room.code)}</b></p><ul class="crew" id="crew"></ul>
     <div class="row"><button type="button" class="main" data-act="resume">Weiterspielen</button><button type="button" data-act="leave">Partie verlassen<small>Gold und Türme gehen an die anderen</small></button></div>`, "coop");
   crew($("crew"));
 }
@@ -1874,11 +1914,11 @@ const MENU = {
   copy: b => { const i = $("iLink"), ok = () => { b.textContent = "Kopiert ✓"; }; i.select(); if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(ok, () => {}); else if (document.execCommand("copy")) ok(); },
 };
 $("sheet").onkeydown = e => { if (e.key === "Enter" && e.target.matches("#iName, #iCode")) enter($("iCode").value.trim() ? "join" : "create"); };
+$("sheet").onchange = e => { if (e.target.dataset.swap) net.send({ m: "swap", p: +e.target.dataset.swap, to: +e.target.value }); };
 $("sheet").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   sound.play("ui");
   if (MENU[b.dataset.act]) return MENU[b.dataset.act](b);
-  if (b.dataset.swap) return net.send({ m: "swap", p: +b.dataset.swap });
   if (b.dataset.rdiff) return net.send({ m: "diff", diff: b.dataset.rdiff });
   if (b.dataset.diff) chooseDiff(b);
   else if (b.dataset.act === "load") { const d = savedGame(); if (!d) return mainMenu(); quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== MAP_VERSION) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }

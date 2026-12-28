@@ -2,12 +2,12 @@
   "name": "greiffenwald-td",
   "version": "1.0.0",
   "private": true,
-  "description": "Greiffenwald-TD mit Koop-Server für 2 bis 4 Spieler",
+  "description": "Greiffenwald-TD mit Koop-Server für 2 bis 12 Spieler",
   "license": "MIT",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-force-exit --test-timeout=120000",
+    "test": "node --test --test-force-exit --test-timeout=240000",
     "balance": "node tools/balance.js"
   },
   "engines": {

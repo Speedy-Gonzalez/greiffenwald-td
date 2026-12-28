@@ -49,10 +49,36 @@ test("Vier Spieler bleiben trotz Verzögerung im Gleichlauf", async () => {
   cs.forEach(c => c.net.cmd({ c: "ready", v: true })); await until(() => room.sim.S.wave === 1, "Welle");
   cs[0].net.send({ m: "speed", v: 3 }); await until(() => room.speed === 3, "Tempo");
   await until(() => room.sim.S.kills > 3, "Kills", 15000);
-  cs[2].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause"); await wait(500);
+  cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause"); await wait(500);
   for (const c of cs) { await until(() => c.net.lag === 0 && c.sim.S.tick === room.sim.S.tick, "Aufholen"); assert.equal(c.sim.hash(), room.sim.hash()); assert.equal(c.net.desyncs, 0); assert.equal(c.snaps, 1); }
   cs[3].net.send({ m: "cur", t: "frost", x: 3, y: 3 }); cs[3].net.send({ m: "ping", x: 2, y: 2 });
   await until(() => cs[0].cur && cs[0].ping && cs[3].ping, "Vorschau"); assert.equal(cs[3].cur, undefined);
+  await x.end();
+});
+
+test("Zwölf Spieler: der dreizehnte wird abgewiesen, Abbruch und Rückkehr, alle bleiben im Gleichlauf", async () => {
+  const x = await setup(12, { graceMs: 3000 }), { cs, room, base, code } = x;
+  const extra = client(`ws://${base}/ws`); extra.net.join(code, "Nummer 13"); await until(() => extra.errs.length, "Ablehnung"); assert.match(extra.errs[0], /voll.*12 Spieler/); extra.stop();
+  await go(x); assert.equal(room.sim.S.map, 12); assert.equal(room.sim.S.players.length, 12);
+  cs.forEach((c, i) => { const [x0, y0, x1] = MAPS[12].zones[i][0]; let n = 0; for (let x = x0; x <= x1 && n < 3; x += 2) if (!c.sim.checkBuild(i, "pfeil", x, y0 + 16).err) { c.net.cmd({ c: "build", t: "pfeil", x, y: y0 + 16 }); n++; } });
+  await until(() => room.sim.S.towers.length === 36, "Türme"); assert.deepEqual([...new Set(room.sim.S.towers.map(t => t.owner))].length, 12);
+  for (const c of cs.slice(0, 6)) c.net.cmd({ c: "ready", v: true }); await until(() => room.sim.S.players.filter(q => q.ready).length === 6, "sechs bereit"); assert.equal(room.sim.S.wave, 0);
+  cs[11].net.cmd({ c: "ready", v: true }); await until(() => room.sim.S.wave === 1, "Mehrheit ruft die Welle");
+  cs[0].net.send({ m: "speed", v: 3 }); room.players[7].ws.terminate(); await until(() => !room.sim.S.players[7].here, "getrennt"); await until(() => room.sim.S.players[7].here && cs[7].snaps === 2, "Rückkehr"); assert.equal(cs[7].net.room.you, 7);
+  cs[11].net.leave(); await until(() => room.sim.S.players[11].gone, "verlassen");
+  const t = room.sim.S.tick; await until(() => room.sim.S.tick > t + 600, "weitergespielt", 15000);
+  cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause");
+  for (const c of cs.slice(0, 11)) { await until(() => c.net.lag === 0 && c.sim.S.tick === room.sim.S.tick, "Aufholen"); assert.equal(c.sim.hash(), room.sim.hash()); assert.equal(c.net.desyncs, 0); }
+  await x.end();
+});
+
+test("Nur der Gastgeber pausiert; fällt er aus, kann der nächste fortsetzen", async () => {
+  const x = await setup(3), { cs, room } = x; await go(x);
+  cs[1].net.send({ m: "pause", v: true }); await until(() => cs[1].errs.length, "Ablehnung"); assert.match(cs[1].errs[0], /Gastgeber/); assert.equal(room.paused, false);
+  cs[0].net.send({ m: "pause", v: true }); await until(() => cs[1].net.room.paused, "Pause"); cs[1].net.send({ m: "pause", v: false }); await until(() => cs[1].errs.length === 2, "auch Fortsetzen nicht"); assert.equal(room.paused, true);
+  cs[0].store.removeItem("greiffenwald-td-seat"); room.players[0].ws.terminate(); await until(() => cs[1].net.room.host === 1, "neuer Gastgeber"); assert.equal(room.paused, true);
+  cs[2].net.send({ m: "pause", v: false }); await until(() => cs[2].errs.length, "Dritter darf nicht");
+  cs[1].net.send({ m: "pause", v: false }); await until(() => !cs[2].net.room.paused, "Fortsetzung"); const t = room.sim.S.tick; await until(() => room.sim.S.tick > t + 5, "läuft");
   await x.end();
 });
 
@@ -68,8 +94,9 @@ test("Sammelaktion mit vielen Türmen trennt die Verbindung nicht", async () => 
 test("Gastgeber verteilt die Positionen und bleibt Gastgeber", async () => {
   const x = await setup(3), { cs } = x;
   cs[1].net.send({ m: "swap", p: 2 }); await until(() => cs[1].errs.length, "Ablehnung");
-  for (const p of [0, 3, "1", null]) cs[0].net.send({ m: "swap", p });
-  cs[0].net.send({ m: "swap", p: 1 }); await until(() => cs[0].net.room.you === 1 && cs[1].net.room.you === 0, "Tausch"); assert.equal(cs[0].net.room.host, 1); assert.equal(cs[1].net.room.you, 0); assert.equal(cs[2].net.room.you, 2);
+  for (const [p, to] of [[0, 0], [0, 3], [-1, 0], ["1", 0], [null, 1], [1]]) cs[0].net.send({ m: "swap", p, to });
+  cs[0].net.send({ m: "swap", p: 0, to: 2 }); await until(() => cs[0].net.room.you === 2 && cs[2].net.room.you === 0, "Tausch über zwei Plätze"); cs[0].net.send({ m: "swap", p: 2, to: 0 }); await until(() => cs[0].net.room.you === 0, "zurück");
+  cs[0].net.send({ m: "swap", p: 1, to: 0 }); await until(() => cs[0].net.room.you === 1 && cs[1].net.room.you === 0, "Tausch"); assert.equal(cs[0].net.room.host, 1); assert.equal(cs[1].net.room.you, 0); assert.equal(cs[2].net.room.you, 2);
   await go(x); assert.equal(x.room.sim.S.map, 3); cs[1].net.cmd({ c: "build", t: "pfeil", x: 5, y: 5 }); await until(() => x.room.sim.S.towers.length, "Turm links"); assert.equal(x.room.sim.S.towers[0].owner, 0);
   await x.end();
 });
