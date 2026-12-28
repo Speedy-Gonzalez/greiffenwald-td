@@ -180,6 +180,30 @@ test("Koop: Karte verschieben, zoomen, Übersichtskarte", { skip }, async t => {
   for (const p of [a, b]) assert.deepEqual(p.errors, []);
 });
 
+test("Voller Raum mit zwölf Spielern: Lobby, Plätze tauschen, Spielerleiste, Gold schicken, Pause", { skip }, async t => {
+  const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
+  const code = new URL(await a.inputValue("#iLink")).searchParams.get("raum"), room = app.rooms.get(code), b = await open(t, base + "?raum=" + code);
+  await b.fill("#iName", "Ben"); await b.click('[data-act="join"]'); await a.waitForFunction(() => document.querySelectorAll("#crew li").length === 2);
+  const { WebSocket } = require("ws"), mates = [];
+  for (let i = 3; i <= 12; i++) { const w = new WebSocket(base.replace("http", "ws") + "ws"); mates.push(w); await new Promise(r => w.on("open", r)); w.send(JSON.stringify({ m: "join", v: require("../sim.js").SIM_VERSION, code, name: `Mitspielerin ${i}` })); await a.waitForFunction(n => document.querySelectorAll("#crew li").length === n, i); }
+  t.after(() => mates.forEach(w => w.terminate()));
+  assert.match(await a.textContent("#sheet"), /Dämmerheide/);
+  for (const [width, height] of [[1920, 950], [1366, 625], [1280, 580], [1280, 860]]) { await a.setViewportSize({ width, height }); const [top, bottom] = await a.evaluate(() => { const r = $("sheet").getBoundingClientRect(); return [r.top, r.bottom]; }); assert.ok(top >= 0 && bottom <= height, `Lobby bei ${width}×${height}: ${top} bis ${bottom}`); }
+  await a.selectOption('select[data-swap="1"]', "9"); await b.waitForFunction(() => net.room.you === 9); assert.equal(await b.locator("#crew select").count(), 0);
+  await a.selectOption('select[data-swap="9"]', "1"); await b.waitForFunction(() => net.room.you === 1);
+  await a.click('[data-act="go"]'); for (const p of [a, b]) await p.waitForFunction(() => joined && S.players.length === 12 && $("menu").hidden && terrain);
+  for (const p of [a, b]) for (const [width, height] of [[1280, 860], [1280, 580], [1920, 950]]) {       // Leiste, Übersichtskarte und Spielfeld kommen sich nicht in die Quere
+    await p.setViewportSize({ width, height }); await p.waitForTimeout(200);
+    const [bar, mini, stage] = await p.evaluate(() => ["players", "mini", "stage"].map(i => { const r = $(i).getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height }; }));
+    assert.ok(bar.r <= mini.l && bar.h < stage.h * 0.4 && mini.h < stage.h * 0.75, JSON.stringify({ width, height, bar, mini, stage }));
+  }
+  await a.setViewportSize({ width: 1280, height: 860 });
+  await a.click('#players [data-open="1"]'); await a.click('#players [data-to="1"][data-gold="100"]'); await b.waitForFunction(() => S.players[1].gold === 295); assert.equal(room.sim.S.players[0].gold, 95);
+  await build(a, "Q", "pfeil"); assert.equal(await b.isDisabled("#bPause"), true); await a.click("#bPause"); await b.waitForFunction(() => paused);
+  assert.match(await a.textContent("#next"), /0\/7/);
+  for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
+});
+
 test("Koop: Turm voll ausbauen und spezialisieren", { skip }, async t => {
   const { a, b, room } = await coop(t); room.sim.S.players[0].gold = 9999; room.sim.S.players[0].wood = 9;
   for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.players[0].gold > 9000); await p.evaluate(() => { net.desyncs = 0; }); }   // das Geschenk selbst ist eine Abweichung

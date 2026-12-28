@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
-const { createSim, TOWERS, TYPES, MAPS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo } = require("../sim.js"), H = 14;
+const { createSim, TOWERS, TYPES, MAPS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo, mapFor, livesFor, quorum, DIFFS, MAX_PLAYERS } = require("../sim.js"), H = 14;
 
 // Reproduzierbarer Zufall für die Testspieler
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
@@ -8,13 +8,15 @@ function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) /
 const MAZE = [];
 for (let i = 0; i < 9; i++) for (let j = 1; j < H - 1; j++) { const x = 3 + i * 2, y = i % 2 ? H - 1 - j : j; if (j < H - 2) MAZE.push([x, y]); }
 
-// sim.js mit der offenen Karte und Gegnerstärke der ersten Fassung, für den Vergleich mit dem Original
+// sim.js mit Karte, Gegnerstärke und Turmwerten der ersten Fassung, für den Vergleich mit dem Original
 function onOldMap() {
   let src = fs.readFileSync(path.join(__dirname, "../sim.js"), "utf8");
   const put = (re, to) => { assert.equal(src.split(re).length, 2, String(re)); src = src.replace(re, () => to); };
   put(/const SOLO_POINTS = .*;/, "const SOLO_POINTS = [[0, 2], [22, 2], [3, 11], [25, 11]];");
   put(/const SOLO_LAND = \[[^\]]*\];/, 'const SOLO_LAND = Array(14).fill(".".repeat(26));');
   put(/const SOLO_HP = .*;/, "const SOLO_HP = 1;");
+  // Turmwerte der ersten Fassung
+  put(/(?<=name: "Pfeilturm", gold: 15, dmg: )10/, "9"); put(/(?<=dmg: 7, dot: )7/, "9"); put(/(?<=name: "Chaosobelisk", gold: )130/, "150");
   const m = {}; new Function("module", src)(m); return m.exports.createSim();
 }
 
@@ -56,7 +58,7 @@ for (const diff of ["leicht", "normal", "schwer"]) test(`Einzelspieler rechnet w
   assert.ok(b.S.over && (diff === "leicht" ? !b.S.won : b.S.won && b.S.wave === 30));
 });
 
-for (const n of [1, 2, 3, 4]) test(`Karte ${n}: Plan, Gebiete und Wege`, () => {
+for (const n of Object.keys(MAPS).map(Number)) test(`Karte ${n}: Plan, Gebiete und Wege`, () => {
   const { land, lanes, zones } = MAPS[n], W = land[0].length, H = land.length, s = createSim(); s.reset("normal", n);
   const rivers = l => l.match(/[~=]+/g).length, end = String(lanes[0].points.at(-1));
   for (const l of land) { assert.equal(l.length, W); assert.match(l, /^[.~=otr]+$/); assert.equal(rivers(l), rivers(land[0])); }
@@ -72,6 +74,9 @@ for (const n of [1, 2, 3, 4]) test(`Karte ${n}: Plan, Gebiete und Wege`, () => {
     }
     assert.equal(leg, points.length - 2);
   });
+  // Hauptwege und Nebenwege sind für alle ähnlich lang
+  const long = s.fields.map((legs, k) => legs.reduce((v, d, i) => { const [x, y] = lanes[k].points[i]; return v + d[y * W + x]; }, 0));
+  for (const side of [false, true]) { const l = long.filter((_, k) => lanes[k].side === side); if (n > 1) assert.ok(Math.max(...l) <= Math.min(...l) * 1.35, String(l)); }
   // Kein Feld gehört zwei Spielern, alle haben ähnlich viel Platz, und ums Tor dürfen alle bauen
   if (zones) {
     const free = Array(n).fill(0), [gx, gy] = lanes[0].points.at(-1);
@@ -108,14 +113,40 @@ test("Regeln", () => {
   s.S.players[0].gold = 1000;
   assert.match(b(0, "wall", 1, 4), /blockiert/);                   // einziger Ausgang des Portals
   assert.equal(b(0, "wall", 34, 21), null); assert.equal(b(1, "wall", 36, 21), null);   // ums Tor bauen alle
-  // Bereitschaft
-  s.apply(0, { c: "ready", v: true }); s.apply(1, { c: "ready", v: true }); assert.equal(s.S.wave, 0);
-  s.apply(-1, { c: "here", p: 2, v: false }); assert.equal(s.S.wave, 1);
+  // Bereitschaft: Die Mehrheit genügt
+  s.apply(0, { c: "ready", v: true }); assert.equal(s.S.wave, 0); s.apply(1, { c: "ready", v: true }); assert.equal(s.S.wave, 1); assert.ok(s.S.players.every(q => !q.ready));
   // Ausscheiden: Geld wird vollständig verteilt, Türme und Gebiet gehören allen
   const sum = () => s.S.players.reduce((n, q) => n + q.gold, 0), before = sum();
   s.apply(-1, { c: "gone", p: 0 }); assert.equal(sum(), before); assert.equal(s.S.players[0].gold, 0);
   assert.equal(s.apply(1, { c: "sell", id: s.S.towers.find(q => q.owner === -1).id }), null); assert.equal(b(1, "pfeil", 11, 8), null);
   assert.match(b(0, "pfeil", 12, 5), /nicht mehr/);
+});
+
+test("Mehrheit zählt nur Anwesende; geht jemand, kann das reichen", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 11, 12].map(quorum), [1, 2, 2, 3, 3, 6, 7]);
+  for (const n of [2, 5, 12]) { const s = createSim(); s.reset("normal", n); for (let p = 0; p < n; p++) { assert.equal(s.S.wave, 0, `${p} von ${n}`); s.apply(p, { c: "ready", v: true }); if (p + 1 === quorum(n)) { assert.equal(s.S.wave, 1); break; } } }
+  const s = createSim(); s.reset("normal", 4); s.apply(0, { c: "ready", v: true }); s.apply(1, { c: "ready", v: true }); assert.equal(s.S.wave, 0);
+  s.apply(-1, { c: "here", p: 3, v: false }); assert.equal(s.S.wave, 1);
+});
+
+test("1 bis 12 Spieler: passende Karte, Wellen nur für besetzte Plätze, freies Land für alle, Leben wachsen mit", () => {
+  assert.equal(MAX_PLAYERS, 12); let before = 0;
+  for (let n = 1; n <= MAX_PLAYERS; n++) {
+    const s = createSim(); s.reset("normal", n); const { S } = s;
+    assert.equal(S.map, n < 5 ? n : n < 9 ? 8 : 12); assert.equal(S.map, mapFor(n)); assert.equal(S.players.length, n);
+    assert.equal(S.lives, livesFor("normal", n)); assert.ok(S.lives > before); before = S.lives;
+    for (let p = 0; p < quorum(n); p++) s.apply(p, { c: "ready", v: true });
+    assert.deepEqual([...new Set(S.spawn.map(j => MAPS[S.map].lanes[j.lane].owner))], Array.from({ length: n }, (_, i) => i));
+    assert.equal(S.spawn.length, n > 1 ? 2 * n : 1);
+    for (const p of n > 4 ? [0, n - 1] : []) for (let k = 0; k < S.map; k++) {      // Bauen im Gebiet von Platz k
+      const [x0, y0, x1, y1] = MAPS[S.map].zones[k][0]; let spot = null;
+      for (let y = y0; y <= y1 && !spot; y++) for (let x = x0; x <= x1 && !spot; x++) if (MAPS[S.map].land[y][x] === "." && !S.grid[y * MAPS[S.map].land[0].length + x] && !/Rune|Wald/.test(s.checkBuild(k < n ? k : p, "wall", x, y).err)) spot = { x, y };
+      const err = s.checkBuild(p, "wall", spot.x, spot.y).err;
+      if (k === p || k >= n) assert.equal(err, null, `${n}: ${p} bei ${k}`); else assert.match(err, /Mitspieler/);
+    }
+    const o = createSim(); o.restore(JSON.parse(JSON.stringify(s.snapshot()))); assert.equal(o.hash(), s.hash()); assert.equal(o.lanes.length, s.lanes.length);
+  }
+  assert.deepEqual([2, 1].map(n => livesFor("schwer", n)), [15, DIFFS.schwer.lives]);
 });
 
 test("Ressourcen schicken", () => {
@@ -166,16 +197,25 @@ test("Spezialisierungen: nur im Koop, nur auf höchster Stufe, einmalig", () => 
 });
 
 test("Schnelle Wegprüfung liefert exakt dieselben Wege wie die volle Rechnung", () => {
-  for (const n of [1, 2, 3, 4]) {
-    const s = createSim(), r = rng(n), W = MAPS[n].land[0].length, H = MAPS[n].land.length; s.reset("normal", n); for (const q of s.S.players) q.gold = 1e6;
-    for (let i = 0; i < 900; i++) { const x = Math.floor(r() * W), y = Math.floor(r() * H); s.apply(Math.max(0, s.zoneOf(x, y)), { c: "build", t: "wall", x, y }); if (i % 40 === 39 && s.S.towers.length) { const t = s.S.towers[Math.floor(r() * s.S.towers.length)]; s.apply(t.owner, { c: "sell", id: t.id }); } }
+  for (const n of [1, 2, 3, 4, 5, 12]) {
+    const s = createSim(), r = rng(n), W = MAPS[mapFor(n)].land[0].length, H = MAPS[mapFor(n)].land.length; s.reset("normal", n); for (const q of s.S.players) q.gold = 1e6;
+    for (let i = 0; i < 900; i++) { const x = Math.floor(r() * W), y = Math.floor(r() * H); s.apply(s.S.players[s.zoneOf(x, y)] ? s.zoneOf(x, y) : 0, { c: "build", t: "wall", x, y }); if (i % 40 === 39 && s.S.towers.length) { const t = s.S.towers[Math.floor(r() * s.S.towers.length)]; s.apply(t.owner, { c: "sell", id: t.id }); } }
     const o = createSim(); o.restore(s.snapshot()); assert.ok(s.S.towers.length > 60); assert.deepEqual(s.fields, o.fields);
+    // Vorschau: Verbot und neue Weglänge stimmen mit der vollen Rechnung überein, bei der das Feld wirklich belegt ist
+    const len = q => q.fields.reduce((v, legs, k) => v + legs.reduce((w, d, i) => { const [x, y] = q.lanes[k].points[i]; return w + d[y * W + x]; }, 0), 0), all = s.lanes.map((_, k) => k); let cuts = 0;
+    for (let i = 0; i < (n < 5 ? 400 : 40); i++) {
+      const x = Math.floor(r() * W), y = Math.floor(r() * H), p = s.S.players[s.zoneOf(x, y)] ? s.zoneOf(x, y) : 0, { err, fields } = s.checkBuild(p, "wall", x, y); if (err && !/blockiert/.test(err)) continue;
+      const snap = s.snapshot(); snap.towers = [...snap.towers, { ...snap.towers[0], id: 1e6, x, y }]; o.restore(snap);
+      if (err) { cuts++; assert.equal(len(o), Infinity); continue; }
+      assert.ok(Math.abs(s.lengthWithout(all, y * W + x) - len(o)) < 1e-6); assert.deepEqual(s.routes(fields), o.routes(o.fields));
+    }
+    if (n < 5) assert.ok(cuts, `Karte ${n}: kein gesperrter Weg geprüft`);
   }
 });
 
 test("Mit jedem Spieler kommen mehr Gegner", () => {
   const all = n => { const s = createSim(); s.reset("normal", n); for (let p = 0; p < n; p++) s.apply(p, { c: "ready", v: true }); return s.S.spawn.reduce((v, j) => v + j.left * j.w.hp, 0); };
-  assert.ok(all(1) < all(2) && all(2) < all(3) && all(3) < all(4));
+  for (let n = 2; n <= MAX_PLAYERS; n++) assert.ok(all(n - 1) < all(n), n);
 });
 
 test("Spielstand speichern und laden", () => {
