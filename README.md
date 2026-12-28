@@ -114,7 +114,9 @@ Figuren und Türme entstehen ohne Bilddateien: `bake()` in `index.html` zeichnet
 `sim.js` muss überall exakt gleich rechnen: dort kein `Math.random`, keine Uhrzeit, kein `Math.hypot`.
 Bei Änderungen an Regeln oder Protokoll `SIM_VERSION` erhöhen. Tests: `npm test`
 
-`test/browser.test.js` spielt die Seite in Chromium oder Chrome durch (allein, ohne Server, Koop mit zwei Fenstern, Kamera, Touch). Anderer Pfad: `CHROME_PATH=/pfad/zu/chrome npm test`. Ohne Browser werden diese Tests übersprungen.
+`test/browser.test.js` spielt die Seite in Chromium oder Chrome durch (allein, ohne Server, Koop mit zwei Fenstern, Kamera, Touch). Anderer Pfad: `CHROME_PATH=/pfad/zu/chrome npm test`. Ohne Browser werden diese Tests übersprungen, in der CI (`CI=true`) schlagen sie dann fehl.
+
+GitHub Actions führt alle Tests bei jedem Push auf `main` und bei jedem Pull Request aus, mit Node.js 20 und 22 (`.github/workflows/test.yml`).
 
 ## Lizenz
 Der Code steht unter der MIT-Lizenz, siehe [LICENSE](LICENSE).

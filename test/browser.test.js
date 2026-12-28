@@ -9,6 +9,7 @@ const exe = process.env.CHROME_PATH || ["/usr/bin/chromium", "/usr/bin/chromium-
 let chromium = null;
 try { ({ chromium } = require("playwright-core")); } catch { /* ohne Entwicklungspakete installiert */ }
 const skip = !chromium ? "playwright-core fehlt (npm ci)" : !exe ? "kein Chromium gefunden (CHROME_PATH setzen)" : false;
+if (skip && process.env.CI) throw new Error(`Browser-Tests dürfen in der CI nicht ausfallen: ${skip}`);
 
 let browser, app, base;
 test.before(async () => {
