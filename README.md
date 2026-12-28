@@ -18,6 +18,34 @@ Oder mit Docker:
 
 Im Spiel „Gemeinsam spielen“ wählen, Raum öffnen und den Einladungslink verschicken.
 
+## Auf der LAN-Party
+Ein Rechner ist der Server, alle anderen brauchen nur einen Browser. Der Server-Rechner kann selbst mitspielen.
+
+**Vorher, solange es Internet gibt:** Node.js 20 oder neuer installieren und im Projektordner `npm ci` ausführen (oder das Docker-Image bauen). Danach läuft alles ohne Internet.
+
+**Vor Ort:**
+1. Alle Rechner ins selbe Netz bringen. Gast-WLANs trennen die Geräte oft voneinander, dann klappt die Verbindung nicht.
+2. Server starten:
+
+       npm start
+
+   Oder mit Docker, hier ohne `127.0.0.1`, damit der Port im Netz erreichbar ist:
+
+       docker run -d --restart unless-stopped -p 8080:8080 greiffenwald-td
+
+3. IP-Adresse des Server-Rechners nachsehen: `ip -4 addr` (Linux), `ipconfig` (Windows), `ipconfig getifaddr en0` (macOS, WLAN meist `en0`). Sie sieht etwa so aus: `192.168.1.20`.
+4. Alle öffnen `http://192.168.1.20:8080` mit der eigenen Adresse statt der im Beispiel. **Auch der Gastgeber am Server-Rechner**, nicht `localhost`: Der Einladungslink übernimmt die Adresse aus der Adresszeile.
+5. Einer wählt „Gemeinsam spielen“ und öffnet einen Raum. Die anderen kommen über den Link oder den Raumcode dazu.
+
+Ein Raum fasst 4 Spieler. Sind es mehr, einfach mehrere Räume öffnen, sie laufen gleichzeitig auf demselben Server.
+
+**Wenn die Gäste nicht auf die Seite kommen:**
+- `http://` mit eintippen, manche Browser versuchen sonst `https://`.
+- Firewall auf dem Server-Rechner: unter Windows die Nachfrage für Node.js in privaten Netzwerken erlauben, unter Fedora `sudo firewall-cmd --add-port=8080/tcp` (gilt bis zum Neustart), unter Ubuntu mit aktiver ufw `sudo ufw allow 8080/tcp`.
+- Zum Eingrenzen `http://192.168.1.20:8080/health` öffnen: Kommt `ok`, ist der Server erreichbar.
+
+Den Server-Rechner nicht in den Ruhezustand gehen lassen. Wer die Verbindung verliert, kann 2 Minuten lang zurückkehren. Ein Neustart des Servers beendet laufende Partien.
+
 ## Ins Internet stellen
 Einen Reverse Proxy mit TLS davorsetzen. WebSockets laufen über den Pfad `/ws`.
 
