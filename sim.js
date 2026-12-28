@@ -249,7 +249,7 @@ const WAVES = [
   ["Blutreiter", "beast", "mittel", 20, 0.9, 2.6, "#a03838"],
   ["Ahnengeister", "man", "leicht", 26, 1, 1.7, "#a9e0d3", { immune: true }],
   ["Eisenkolosse", "brute", "schwer", 10, 1.2, 1.2, "#6f7f8c"],
-  ["Der Greiffenkönig", "boss", "held", 1, 1.15, 1.1, "#3f6b35", { regen: 0.003 }],
+  ["Der Greiffenkönig", "boss", "held", 1, 1.15, 1.1, "#c08a30", { regen: 0.003 }],
 ];
 const DIFFS = {
   leicht: { name: "Leicht", hp: 0.72, lives: 30, gold: 160, note: "30 Leben, schwächere Gegner" },
