@@ -8,13 +8,15 @@ function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) /
 const MAZE = [];
 for (let i = 0; i < 9; i++) for (let j = 1; j < H - 1; j++) { const x = 3 + i * 2, y = i % 2 ? H - 1 - j : j; if (j < H - 2) MAZE.push([x, y]); }
 
-// sim.js mit der offenen Karte und Gegnerstärke der ersten Fassung, für den Vergleich mit dem Original
+// sim.js mit Karte, Gegnerstärke und Turmwerten der ersten Fassung, für den Vergleich mit dem Original
 function onOldMap() {
   let src = fs.readFileSync(path.join(__dirname, "../sim.js"), "utf8");
   const put = (re, to) => { assert.equal(src.split(re).length, 2, String(re)); src = src.replace(re, () => to); };
   put(/const SOLO_POINTS = .*;/, "const SOLO_POINTS = [[0, 2], [22, 2], [3, 11], [25, 11]];");
   put(/const SOLO_LAND = \[[^\]]*\];/, 'const SOLO_LAND = Array(14).fill(".".repeat(26));');
   put(/const SOLO_HP = .*;/, "const SOLO_HP = 1;");
+  // Turmwerte der ersten Fassung
+  put(/(?<=name: "Pfeilturm", gold: 15, dmg: )10/, "9"); put(/(?<=dmg: 7, dot: )7/, "9"); put(/(?<=name: "Chaosobelisk", gold: )130/, "150");
   const m = {}; new Function("module", src)(m); return m.exports.createSim();
 }
 

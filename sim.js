@@ -3,7 +3,7 @@
    Läuft unverändert im Browser (klassisches Skript) und in Node (Server, Tests).
    Alles hier muss auf jedem Rechner bitgenau gleich rechnen: kein Math.random, keine Uhrzeit,
    kein Math.hypot. Optik, Ton und Oberfläche hängen über Ereignisse (hooks) daran. */
-const SIM_VERSION = 5;     // erhöhen, wenn sich Regeln oder Protokoll ändern
+const SIM_VERSION = 6;     // erhöhen, wenn sich Regeln oder Protokoll ändern
 /* ============================ Spieldaten ============================ */
 // Route: Portal -> Rune I -> Rune II -> Rune III -> Tor. Jeder Abschnitt braucht freie Bahn auf der geraden Linie,
 // denn dort malt index.html den Pfad (Test: „Ohne Türme folgt der Weg dem gemalten Pfad“).
@@ -167,7 +167,7 @@ const VERSUS = {
 const LEVEL_COST = [1, 1.5, 3, 6];
 const LEVEL_DMG = [1, 2.6, 6, 14.5];
 const TOWERS = {
-  pfeil:   { key: "Q", name: "Pfeilturm", gold: 15, dmg: 9, cd: 0.7, range: 3.6, atk: "stich", air: true, ground: true, proj: 13, col: "#e8d9a0",
+  pfeil:   { key: "Q", name: "Pfeilturm", gold: 15, dmg: 10, cd: 0.7, range: 3.6, atk: "stich", air: true, ground: true, proj: 13, col: "#e8d9a0",
              text: "Schnell und günstig. Stark gegen leichte Rüstung und Flieger." },
   klinge:  { key: "W", name: "Klingenturm", gold: 25, dmg: 13, cd: 0.8, range: 1.6, atk: "normal", ground: true, col: "#cfd8dc",
              text: "Trifft alle Bodengegner direkt um sich herum. Gehört in die Biegungen deines Labyrinths." },
@@ -175,13 +175,13 @@ const TOWERS = {
              text: "Flächenschaden mit großer Reichweite. Trifft keine Flieger." },
   frost:   { key: "R", name: "Frostturm", gold: 40, dmg: 11, cd: 1.1, range: 3.2, splash: 0.9, slow: [0.3, 0.38, 0.46, 0.54], atk: "magie", air: true, ground: true, proj: 10, col: "#9fe4ff",
              text: "Verlangsamt alle Gegner im Einschlag." },
-  gift:    { key: "A", name: "Giftturm", gold: 35, dmg: 7, dot: 9, cd: 1, range: 3.4, atk: "normal", air: true, ground: true, proj: 10, col: "#a6e04a",
+  gift:    { key: "A", name: "Giftturm", gold: 35, dmg: 7, dot: 7, cd: 1, range: 3.4, atk: "normal", air: true, ground: true, proj: 10, col: "#a6e04a",
              text: "Vergiftet das Ziel vier Sekunden lang und sucht sich bevorzugt unvergiftete Gegner." },
   blitz:   { key: "S", name: "Blitzturm", gold: 70, dmg: 30, cd: 1.4, range: 3.8, chain: 4, atk: "magie", air: true, ground: true, col: "#b9c8ff",
              text: "Der Blitz springt auf bis zu drei weitere Gegner über. Stark gegen schwere Rüstung." },
   trommel: { key: "D", name: "Kriegstrommel", gold: 60, range: 2.2, aura: [0.15, 0.25, 0.35, 0.5], col: "#ff9d7a",
              text: "Greift nicht an. Türme in Reichweite schießen schneller, mehrere Trommeln addieren sich nicht." },
-  chaos:   { key: "F", name: "Chaosobelisk", gold: 150, wood: 1, dmg: 125, cd: 1.5, range: 4.5, atk: "chaos", air: true, ground: true, proj: 12, col: "#d58bff",
+  chaos:   { key: "F", name: "Chaosobelisk", gold: 130, wood: 1, dmg: 125, cd: 1.5, range: 4.5, atk: "chaos", air: true, ground: true, proj: 12, col: "#d58bff",
              text: "Voller Schaden gegen jede Rüstung. Das Mittel gegen Bosse." },
   wall:    { key: "Y", name: "Palisade", gold: 5, wall: true, col: "#a57a48",
              text: "Billiges Labyrinth-Stück ohne Angriff. Türme lassen sich direkt darüber bauen." },
