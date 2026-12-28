@@ -2111,15 +2111,16 @@ function touchMove(e) {
 }
 function touchEnd(e) { const f = touches.get(e.pointerId); touches.delete(e.pointerId); pinch = 0; if (!f.moved && !inMenu) press(e); }
 function press(e) {                      // Klick oder Antippen
-  const { x, y, c } = cellAt(e); hover = c;
+  const { x, y, c } = cellAt(e), tower = c[0] >= 0 && c[1] >= 0 && c[0] < W && c[1] < H && S.grid[id(c[0], c[1])] || null; hover = c;
   if (casting) return castAt(c);
+  // Eigener Turm im Baumodus: auswählen. Nicht bei Türmen auf Palisaden und nicht beim zweiten Klick eines Doppelklicks auf das eben bebaute Feld
+  if (mode && myTower(tower) && (tower.type !== "wall" || mode === "wall") && performance.now() - (tower.born || -1e9) > 400) { sel = tower; return setMode(null); }
   if (mode) { fail(placeTower(mode, c[0], c[1])); refreshPreview(); ui(true); return; }
   if (e.pointerType !== "touch") { drag = { x, y, x1: x, y1: y, on: false }; cv.setPointerCapture(e.pointerId); }
   mark([]);
-  let best = null, bd = 0.6;
+  let best = null, bd = tower ? 0.25 : 0.6;                                // auf einem Turm zählt nur ein direkter Treffer
   for (const k of S.creeps) { const d = Math.hypot(k.x - x, k.y - (k.fly ? 0.5 : 0.1) - y) / (k.boss ? 1.8 : 1); if (d < bd) { bd = d; best = k; } }
-  sel = best || S.grid[id(c[0], c[1])] || null;
-  if (c[0] < 0 || c[1] < 0 || c[0] >= W || c[1] >= H) sel = best;
+  sel = best || tower;
   ui(true);
 }
 // Übersichtskarte: klicken oder ziehen springt dorthin

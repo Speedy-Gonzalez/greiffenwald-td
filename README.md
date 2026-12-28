@@ -114,6 +114,7 @@ Nach Änderungen an Spieldateien den Server neu starten.
 - Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel. Ab 5 Spielern erscheinen sie nach einem Klick auf den Namen.
 - Aufwerten und verkaufen kann nur der Besitzer.
 - Mit gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein.
+- Ein Klick auf einen eigenen Turm wählt ihn auch beim Bauen aus und beendet das Bauen. Ausnahme: Auf eine eigene Palisade wird der gewählte Turm gebaut.
 - Die Welle kommt früher, sobald mehr als die Hälfte der verbundenen Spieler bereit ist (N). X setzt eine Markierung am Mauszeiger.
 - Pause und Tempo bestimmt der Gastgeber. Verliert er die Verbindung, übernimmt der nächste Spieler, bis er zurück ist.
 - Wer die Verbindung verliert, kann 2 Minuten lang zurückkehren. Danach gehen Gold, Türme und Baugebiet an die anderen, und die Wellen dieser Bahn sind nur noch halb so groß.
