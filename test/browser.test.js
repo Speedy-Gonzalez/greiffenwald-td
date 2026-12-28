@@ -9,6 +9,7 @@ const exe = process.env.CHROME_PATH || ["/usr/bin/chromium", "/usr/bin/chromium-
 let chromium = null;
 try { ({ chromium } = require("playwright-core")); } catch { /* ohne Entwicklungspakete installiert */ }
 const skip = !chromium ? "playwright-core fehlt (npm ci)" : !exe ? "kein Chromium gefunden (CHROME_PATH setzen)" : false;
+if (skip && process.env.CI) throw new Error(`Browser-Tests dürfen in der CI nicht ausfallen: ${skip}`);
 
 let browser, app, base;
 test.before(async () => {
@@ -83,6 +84,27 @@ test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
+test("Ungültiger Spielstand: Menü erscheint, neues Spiel startet", { skip }, async t => {
+  const page = await open(t, base), key = "greiffenwald-td-v1-save";
+  for (const raw of ["{}", '{"diff":"alt"}', "[]", "5", "{kaputt"]) {
+    await page.evaluate(([k, raw]) => localStorage.setItem(k, raw), [key, raw]); await page.reload();
+    assert.equal(await page.locator('[data-diff="normal"]').count(), 1, `kein Menü bei ${raw}`);
+    assert.equal(await page.locator('[data-act="load"]').count(), 0);
+    await page.click('[data-diff="normal"]');                      // ohne Rückfrage, es geht nichts verloren
+    assert.ok(await page.isHidden("#menu")); const time = await page.evaluate(() => S.timer);
+    await page.waitForFunction(v => S.timer < v, time);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test("Spielstand von der alten Karte lässt sich im Menü fortsetzen", { skip }, async t => {
+  const page = await open(t, base);
+  await page.evaluate(() => store.set("-save", { diff: "normal", gold: 50, wood: 1, lives: 9, wave: 12, endless: false, kills: 99, towers: [["pfeil", 12, 5, 3, 4, 170, "first"], ["wall", 5, 5, 0, 0, 5, "first"]] }));
+  await page.reload(); await page.click('[data-act="load"]');
+  const s = await state(page); assert.deepEqual([s.wave, s.gold, s.lives, s.towers], [12, 225, 9, []]);
+  assert.deepEqual(page.errors, []);
+});
+
 test("Ohne Server: index.html direkt geöffnet", { skip }, async t => {
   const page = await open(t, pathToFileURL(path.join(__dirname, "../index.html")).href);
   await page.click('[data-act="coop"]');
@@ -115,6 +137,18 @@ test("Koop: Einladungslink, bauen, Welle, neu laden", { skip }, async t => {
   const tick = await b.evaluate(() => S.tick);
   for (const p of [a, b]) await p.waitForFunction(n => S.tick > n + 90, tick);   // mindestens eine Prüfsumme später
   for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
+});
+
+test("Lobby warnt vor dem Einladungslink, wenn die Seite über localhost geöffnet ist", { skip }, async t => {
+  const page = await open(t, base);
+  for (const [host, warns] of [["127.0.0.1", true], ["localhost", true], ["spiel.localhost", false]]) {   // *.localhost führt in Chromium hierher, steht für jede andere Adresse
+    await page.goto(base.replace("127.0.0.1", host));
+    await page.click('[data-act="coop"]'); await page.fill("#iName", "Anna"); await page.click('[data-act="create"]'); await page.waitForSelector("#crew li");
+    assert.equal(new URL(await page.inputValue("#iLink")).hostname, host);
+    assert.equal(await page.locator("#local").count(), warns ? 1 : 0, host);
+    if (warns) assert.match(await page.textContent("#local"), /nur auf diesem Computer/);
+  }
+  assert.deepEqual(page.errors, []);
 });
 
 // Startet eine Koop-Partie mit zwei Fenstern; der zweite Kontext kann ein Touch-Gerät sein

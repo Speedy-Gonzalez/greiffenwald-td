@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
-const { createSim, TOWERS, TYPES, MAPS, SPECS, FORMS, waveInfo, escortInfo } = require("../sim.js"), H = 14;
+const { createSim, TOWERS, TYPES, MAPS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo } = require("../sim.js"), H = 14;
 
 // Reproduzierbarer Zufall für die Testspieler
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
@@ -181,4 +181,24 @@ test("Mit jedem Spieler kommen mehr Gegner", () => {
 test("Spielstand speichern und laden", () => {
   const s = createSim(); s.reset("schwer"); s.apply(0, { c: "build", t: "pfeil", x: 4, y: 4 });
   const d = JSON.parse(JSON.stringify(s.saveData())), l = createSim(); l.loadData(d); assert.deepEqual(l.saveData(), d);
+  assert.ok(validSave(d));
+});
+
+test("Spielstand prüfen: ungültige werden erkannt, alte Karten bleiben gültig", () => {
+  const tower = ["pfeil", 4, 4, 1, 3, 38, "first"], good = { map: MAP_VERSION, diff: "normal", gold: 50, wood: 1, lives: 9, wave: 12, endless: false, kills: 99, towers: [tower] };
+  const swap = (i, v) => ({ towers: [tower.map((o, k) => k === i ? v : o)] });
+  assert.ok(validSave(good)); assert.ok(validSave({ ...good, wave: 40, endless: true, towers: [] }));
+  for (const map of [undefined, 1]) for (const [x, y] of [[13, 1], [0, 0], [40, 40]]) assert.ok(validSave({ ...good, map, towers: [["pfeil", x, y, 3, 4, 170, "first"]] }));   // Feld heute nicht bebaubar
+  for (const d of [null, true, 5, "alt", [], {}]) assert.ok(!validSave(d), JSON.stringify(d));
+  for (const diff of [undefined, "alt", "constructor", ["normal"]]) assert.ok(!validSave({ ...good, diff }), `diff ${diff}`);
+  for (const k of ["gold", "wood", "lives", "wave", "kills"]) for (const v of [undefined, null, NaN, Infinity, -1, 1.5, "5"]) assert.ok(!validSave({ ...good, [k]: v }), `${k} ${v}`);
+  for (const o of [{ lives: 0 }, { wave: 1e9 }, { endless: "ja" }, { towers: null }, { towers: {} }, { towers: [null] }, { towers: [tower, tower] },
+    swap(0, "burg"), swap(0, "constructor"), swap(3, 4), swap(3, -1), swap(4, "3"), swap(5, null), swap(6, "toString"),
+    swap(1, 0), swap(1, 99), swap(1, 4.5), swap(2, -1), swap(2, "4")]) assert.ok(!validSave({ ...good, ...o }), JSON.stringify(o));
+  // Fluss, Brücke, Fels, Baum, Ruine und Runen
+  const { land, lanes: [{ points }] } = MAPS[1], at = (x, y) => ({ ...good, towers: [["wall", x, y, 0, 0, 5, "first"]] });
+  land.forEach((l, y) => [...l].forEach((c, x) => { if (c !== ".") assert.ok(!validSave(at(x, y)), `${c} ${x},${y}`); }));
+  for (const [x, y] of points) assert.ok(!validSave(at(x, y)), `Rune ${x},${y}`);
+  const s = createSim(); s.reset("normal"); s.S.players[0].gold = 1e5;                       // was gebaut werden darf, muss auch geladen werden
+  for (let y = 0; y < land.length; y++) for (let x = 0; x < land[0].length; x++) if (!s.checkBuild(0, "wall", x, y).err) assert.ok(validSave(at(x, y)), `${x},${y}`);
 });

@@ -249,7 +249,7 @@ const WAVES = [
   ["Blutreiter", "beast", "mittel", 20, 0.9, 2.6, "#a03838"],
   ["Ahnengeister", "man", "leicht", 26, 1, 1.7, "#a9e0d3", { immune: true }],
   ["Eisenkolosse", "brute", "schwer", 10, 1.2, 1.2, "#6f7f8c"],
-  ["Der Greiffenkönig", "boss", "held", 1, 1.15, 1.1, "#3f6b35", { regen: 0.003 }],
+  ["Der Greiffenkönig", "boss", "held", 1, 1.15, 1.1, "#c08a30", { regen: 0.003 }],
 ];
 const DIFFS = {
   leicht: { name: "Leicht", hp: 0.72, lives: 30, gold: 160, note: "30 Leben, schwächere Gegner" },
@@ -297,6 +297,14 @@ function traits(w) {
   if (w.boss) a.unshift("Boss"); if (w.fly) a.push("fliegt"); if (w.immune) a.push("magieimmun"); if (w.regen) a.push("regeneriert");
   if (w.speed >= 2.2) a.push("schnell");
   return a;
+}
+
+// Ist d ein brauchbarer Spielstand aus saveData()? Bei Ständen älterer Karten zählen die Felder nicht, ihre Türme werden erstattet
+function validSave(d) {
+  const int = (v, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isInteger(v) && v >= min && v <= max, { land, lanes: [{ points }] } = MAPS[1], used = new Set();
+  const free = (x, y) => int(x, 1, land[0].length - 2) && int(y, 1, land.length - 2) && !NO_BUILD[land[y][x]] && !points.some(p => p[0] === x && p[1] === y) && !used.has(`${x},${y}`) && !!used.add(`${x},${y}`);
+  return !!d && Object.keys(DIFFS).includes(d.diff) && [d.gold, d.wood, d.kills].every(v => int(v)) && int(d.lives, 1) && int(d.wave, 0, 9999) && typeof d.endless === "boolean" && Array.isArray(d.towers) &&
+    d.towers.every(t => Array.isArray(t) && TYPES.includes(t[0]) && int(t[3], 0, 3) && int(t[4]) && int(t[5]) && Object.keys(AIMS).includes(t[6]) && (d.map !== MAP_VERSION || free(t[1], t[2])));
 }
 
 /* ============================ Simulation ============================ */
@@ -763,4 +771,4 @@ function createSim(hooks = {}) {
   return { get S() { return S; }, get map() { return M; }, get fields() { return fields; }, reset, step, apply, checkBuild, route, routes: f => LANES.map((_, k) => route(f, k)), zoneOf, isSolid, snapshot, restore, hash, saveData, loadData };
 }
 
-if (typeof module !== "undefined") module.exports = { SIM_VERSION, MAPS, MAP_VERSION, LAST_WAVE, BUILD_TIME, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, AIMS, MAX_PLAYERS, waveInfo, escortInfo, upCost, specCost, SPECS, FORMS, sellValue, createSim };
+if (typeof module !== "undefined") module.exports = { SIM_VERSION, MAPS, MAP_VERSION, LAST_WAVE, BUILD_TIME, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, AIMS, MAX_PLAYERS, waveInfo, escortInfo, upCost, specCost, SPECS, FORMS, sellValue, validSave, createSim };

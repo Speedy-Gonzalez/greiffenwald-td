@@ -653,7 +653,7 @@ const SKIN = {
   "Mooshexen": ["man", { skin: "#b7d18a", cloth: "#3f7a58", robe: 1, hat: "#2c4f3b", arm: "staff", glow: "#7dff9a" }], "Grabwächter": ["man", { bones: 1, cape: "#3c4a35", arm: "axe", shield: "#59604a" }],
   "Ahnengeister": ["man", { ghost: 1, skin: "#c9fff2", cloth: "#8fdccb", robe: 1, arm: "staff", glow: "#9affe6" }],
   "Ogerhäuptling": ["man", { skin: "#c49a62", cloth: "#6a4526", fat: 1, tusks: 1, crown: 1, cape: "#6b2a20", arm: "club" }], "Kriegsfürst Harrok": ["man", { plate: 1, metal: "#8a3a34", crown: 1, cape: "#5a1512", arm: "axe", shield: "#4a2320" }],
-  "Hexenkönigin Yrsa": ["man", { skin: "#d9c3e0", cloth: "#7a3f94", robe: 1, crown: 1, cape: "#3c1c50", arm: "staff", glow: "#e07bff" }], "Der Greiffenkönig": ["ent", {}], "Spinnenmutter": ["spider", {}],
+  "Hexenkönigin Yrsa": ["man", { skin: "#d9c3e0", cloth: "#7a3f94", robe: 1, crown: 1, cape: "#3c1c50", arm: "staff", glow: "#e07bff" }], "Der Greiffenkönig": ["griffin", {}], "Spinnenmutter": ["spider", {}],
   "Graupelzwölfe": ["beast", { mane: 1 }], "Hetzhunde": ["beast", { spikes: 1 }], "Schattenwölfe": ["beast", { mane: 1, eye: "#ff4a5e", aura: "#5b4bd0" }], "Rattenflut": ["beast", { rat: 1 }], "Steinrücken": ["beast", { shell: 1 }],
   "Lanzenreiter": ["beast", { rider: "#8fa3cf" }], "Blutreiter": ["beast", { rider: "#c23b36", mane: 1 }],
   "Runengolems": ["brute", { eye: "#7fe8ff" }], "Obsidiangolems": ["brute", { eye: "#ff7a3c" }], "Rammböcke": ["brute", { eye: "#ffd45c", ram: 1 }], "Plattenträger": ["brute", { eye: "#ffe08a", metal: 1 }], "Eisenkolosse": ["brute", { eye: "#ff9d4a", metal: 1 }],
@@ -834,17 +834,51 @@ function drawSpider(g, c, a) {
   legs(-1); const E = [[0.145, -0.15, 0.024], [0.2, -0.14, 0.022], [0.115, -0.19, 0.014], [0.17, -0.195, 0.014], [0.215, -0.175, 0.011]];
   for (const [x, y, r] of E) ell(g, x, y, r * 1.25, r * 1.25, "#0d0508"); lit(g, q => { for (const [x, y, r] of E) { ell(q, x, y, r, r, "#e0291f"); ell(q, x - r * 0.3, y - r * 0.35, r * 0.35, r * 0.3, "#ffd8d0"); } }); glow(g, 0.17, -0.16, 0.18, "#ff4438", 0.5);
 }
-function drawEnt(g, c, w, v) {
-  const bark = "#66492e", dark = tint(bark, -0.3); glow(g, 0, -0.2, 0.6, "#6fd04f", 0.35); mat(g, "wood");
-  const root = (s, q, k) => merge(g, () => { const x = s * 0.1 + s * w * 0.04, y = 0.13 - Math.max(0, s * v) * 0.03; tap(g, q, 0.085, 0.06, s * 0.085, -0.03, x, y); tap(g, q, 0.045, 0.014, x, y, x - 0.1, y + 0.055); tap(g, q, 0.045, 0.014, x, y, x + 0.02, y + 0.065); tap(g, q, 0.045, 0.014, x, y, x + 0.12, y + 0.045); });
-  const arm = (s, q) => merge(g, () => { const y = -0.04 + s * w * 0.04; tap(g, q, 0.06, 0.045, s * 0.14, -0.28, s * 0.31, -0.23 + s * w * 0.03); tap(g, q, 0.045, 0.036, s * 0.31, -0.23 + s * w * 0.03, s * 0.36, y); for (const [a, b] of [[-0.05, 0.1], [0, 0.12], [0.05, 0.09]]) tap(g, q, 0.02, 0.006, s * 0.36, y, s * 0.36 + a, y + b); tap(g, q, 0.018, 0.005, s * 0.27, -0.25, s * 0.35, -0.37); });
-  arm(-1, dark); root(-1, dark); root(1, bark);
-  merge(g, () => { tap(g, bark, 0.185, 0.155, 0, -0.05, 0, -0.24); tap(g, bark, 0.155, 0.135, 0, -0.24, 0.02, -0.38); }); for (let i = 0; i < 7; i++) line(g, "#24150b99", 0.012, -0.14 + i * 0.047, -0.12 + (i % 3) * 0.04, -0.15 + i * 0.05, 0.02, -0.13 + i * 0.045, 0.08); mat(g, "leaf"); orb(g, -0.1, -0.06, 0.07, 0.035, "#58762f"); orb(g, 0.13, 0.03, 0.05, 0.03, "#64843a");
-  for (let i = 0; i < 30; i++) { const a = i * 2.4, r = Math.sqrt(1 - i / 34), x = Math.cos(a) * r * 0.32, y = -0.56 + Math.sin(a) * r * 0.16 - i * 0.002; mat(g, "leaf"); orb(g, x, y, 0.085 + (i % 3) * 0.012, 0.07 + (i % 2) * 0.01, ["#3d6629", "#4c7a33", "#5f8f3d"][i % 3]); }
-  mat(g, "wood"); shape(g, tint(bark, 0.05), -0.08, -0.35, 0.16, -0.36, 0.17, -0.315, 0.05, -0.29, -0.08, -0.31); merge(g, () => tap(g, bark, 0.026, 0.018, 0.055, -0.29, 0.075, -0.22));
-  for (const x of [-0.02, 0.115]) ell(g, x, -0.28, 0.036, 0.028, "#120a05"); shape(g, "#120a05", -0.05, -0.17, 0.02, -0.195, 0.13, -0.18, 0.15, -0.15, 0.06, -0.125, -0.03, -0.135);
-  lit(g, q => { for (const x of [-0.018, 0.117]) { ell(q, x, -0.28, 0.022, 0.018, "#c8ff6a"); ell(q, x, -0.28, 0.01, 0.009, "#ffffff"); } }); for (const x of [-0.018, 0.117]) glow(g, x, -0.28, 0.12, "#b6ff5c", 0.85);
-  mat(g, "metal"); rod(g, "#d0a02c", 0.034, 0.034, -0.13, -0.42, 0.17, -0.425); for (let i = 0; i < 5; i++) { const x = -0.11 + i * 0.065, h = i % 2 ? 0.1 : 0.15; shape(g, "#d0a02c", x - 0.03, -0.44, x, -0.44 - h, x + 0.03, -0.44); } mat(g, "gem"); orb(g, 0.02, -0.42, 0.025, 0.027, "#b51f28"); arm(1, bark);
+function drawGriffin(g, c, w, v) {   // vorn Adler, hinten Löwe
+  const col = c.color, plume = "#7d5026", head = "#f0dca6", horn = "#f0a41c", moss = "#5f8a2c", gold = "#f2b51e", up = v * 0.012, hx = 0.31, hy = -0.5 + up; glow(g, 0, -0.25, 0.62, "#e8c25a", 0.3);
+  // Flügel halb erhoben: Schwungfedern, darüber Deckfedern mit Moos, zuletzt der Arm
+  const wing = (x, q, turn, z) => {
+    const quill = (k, x, y, a, l, r) => { const u = Math.cos(a), s = Math.sin(a), p = []; for (const [t, d] of [[0, -0.7], [0.7, -1], [0.93, -0.6], [1, 0.1], [0.8, 1], [0, 0.7]]) p.push(x + u * l * t - s * r * d, y + s * l * t + u * r * d); shape(g, tint(k, q), ...p); };
+    const row = (n, f) => { for (let i = 0; i < n; i++) { const t = i / (n - 1); f(t, i, -0.02 - t * 0.2 - t * t * 0.03, -0.04 - t * 0.28); } };      // Ansatz entlang des Arms
+    g.save(); g.translate(x, -0.25 + up); g.scale(z, z); g.rotate(turn + w * 0.06); mat(g, "fur");
+    row(10, (t, i, x, y) => quill(i % 2 ? "#93602a" : "#b27a38", x, y, 2.88 + t * (0.8 + w * 0.05), 0.33 + t * 0.08, 0.036));
+    row(8, (t, i, x, y) => quill(i % 2 ? moss : tint(moss, 0.14), x, y, 2.9 + t * 0.78, 0.2 + t * 0.03, 0.033));
+    row(8, (t, i, x, y) => quill(i % 2 ? col : tint(col, 0.2), x, y, 2.95 + t * 0.75, 0.11, 0.03));
+    merge(g, () => { tap(g, tint(col, q), 0.062, 0.04, 0.01, 0.01, -0.09, -0.16); tap(g, tint(col, q), 0.04, 0.028, -0.09, -0.16, -0.24, -0.325); });
+    for (let i = 7; i >= 0; i--) { const t = i / 7; quill(tint(col, i % 2 ? 0.06 : 0.22), 0.045 - t * 0.265, 0 - t * 0.325, 2.6 + t * 0.75, 0.135 - t * 0.02, 0.042 - t * 0.012); }
+    g.restore();
+  };
+  const talon = (q, hx, w, v) => {    // Vorderbein: befiederter Schenkel, Schuppenlauf, Krallen
+    const x = hx + w * 0.12, y = 0.15 - Math.max(0, v) * 0.055, kx = (hx + x) / 2 + 0.035, ky = 0.01, T = [[-0.05, 0.02], [0.035, 0.035], [0.075, 0.015]];
+    mat(g, "scale"); merge(g, () => { tap(g, tint(horn, q), 0.028, 0.023, kx, ky, x, y); for (const [a, b] of T) tap(g, tint(horn, q), 0.021, 0.015, x, y, x + a, y + b); });
+    mat(g, "bone"); for (const [a, b] of T) tap(g, "#241a14", 0.014, 0.003, x + a, y + b, x + a * 1.35 + 0.012, y + b + 0.03);
+    mat(g, "fur"); tap(g, tint(plume, q), 0.075, 0.038, hx, -0.12, kx, ky);
+  };
+  const hind = (q, hx, w, v) => {     // Hinterbein: Keule, Sprunggelenk, Pranke
+    const k = tint(col, q), x = hx + w * 0.12, y = 0.16 - Math.max(0, v) * 0.05, kx = (hx + x) / 2 + 0.055, hy = y - 0.085;
+    tap(g, k, 0.115, 0.06, hx, -0.13 + up, kx, 0); tap(g, k, 0.058, 0.034, kx, 0, x - 0.045, hy); tap(g, k, 0.036, 0.034, x - 0.045, hy, x - 0.01, y); tap(g, k, 0.04, 0.034, x, y + 0.002, x + 0.05, y + 0.01);
+  };
+  wing(0.13, -0.42, 0.17, 0.87); mat(g, "fur"); merge(g, () => hind(-0.4, -0.2, -w, -v)); talon(-0.4, 0.18, w, v);
+  // Schwanz als Bogen mit Quaste, dann Rumpf und Hinterbein in einem Stück
+  mat(g, "skin"); const tail = t => [-0.29 - t * 0.4, -0.16 + up + Math.sin(t * 4.4) * 0.12 + t * (0.02 + w * 0.045)], [tx, ty] = tail(1);
+  merge(g, () => { for (let i = 0; i < 9; i++) tap(g, col, 0.036 - i * 0.0022, 0.034 - i * 0.0022, ...tail(i / 9), ...tail((i + 1) / 9)); }); mat(g, "fur");
+  for (const [a, b, k] of [[-0.09, -0.05, "#5a3216"], [0.045, -0.1, "#5a3216"], [-0.035, -0.135, "#7a451e"]]) shape(g, k, tx + 0.03, ty + 0.03, tx - 0.03, ty + 0.025, tx + a * 0.7 - 0.03, ty + b * 0.55, tx + a, ty + b, tx + a * 0.6 + 0.035, ty + b * 0.5);
+  merge(g, () => { orb(g, -0.2, -0.16 + up, 0.145, 0.13, col); orb(g, -0.04, -0.165 + up, 0.2, 0.105, col); hind(0, -0.21, w, v); });
+  for (const s of [0.025, 0.05]) line(g, tint(col, -0.55), 0.009, -0.21 + w * 0.12 + s, 0.155 - Math.max(0, v) * 0.05, -0.2 + w * 0.12 + s, 0.185 - Math.max(0, v) * 0.05);
+  merge(g, () => { orb(g, 0.14, -0.19 + up, 0.145, 0.15, plume); tap(g, plume, 0.12, 0.08, 0.16, -0.27 + up, hx - 0.03, hy + 0.06); });
+  talon(0, 0.15, -w, -v); mat(g, "fur");
+  // Brust- und Halsgefieder in versetzten Reihen, nach oben heller
+  for (let r = 0; r < 7; r++) for (let i = 0; i < 4 + r % 2; i++) { const t = r / 6, x = 0.105 + t * 0.125 + (i - (r % 2) * 0.5) * (0.062 - t * 0.012), y = -0.1 - t * 0.31 + up - i * 0.014; shape(g, tint(["#925e27", "#9a652a", "#a87031", "#bb823c", "#d09c50", "#e6c47e", head][r], i % 2 ? 0.05 : -0.06), x - 0.036, y - 0.035, x + 0.036, y - 0.035, x + 0.03, y + 0.025, x, y + 0.06, x - 0.03, y + 0.025); }
+  for (const [a, b] of [[-0.17, 0.11], [-0.2, 0.045], [-0.18, -0.025]]) shape(g, tint(head, -0.1), hx + 0.02, hy - 0.07, hx - 0.08, hy + b - 0.05, hx + a, hy + b, hx - 0.06, hy + b + 0.04, hx + 0.02, hy + 0.06);
+  merge(g, () => { orb(g, hx, hy, 0.108, 0.094, head); orb(g, hx + 0.045, hy + 0.012, 0.08, 0.072, head); });
+  // Hakenschnabel und Auge
+  mat(g, "bone"); shape(g, tint(horn, -0.3), hx + 0.07, hy + 0.035, hx + 0.17, hy + 0.05, hx + 0.145, hy + 0.082, hx + 0.06, hy + 0.074);
+  shape(g, horn, hx + 0.085, hy - 0.045, hx + 0.14, hy - 0.058, hx + 0.2, hy - 0.035, hx + 0.238, hy + 0.02, hx + 0.24, hy + 0.075, hx + 0.222, hy + 0.115, hx + 0.195, hy + 0.06, hx + 0.085, hy + 0.045);
+  ell(g, hx + 0.15, hy - 0.018, 0.012, 0.007, "#4a2a0c"); ell(g, hx + 0.055, hy - 0.016, 0.028, 0.023, "#1a0f08"); line(g, "#5a3a1c", 0.018, hx + 0.005, hy - 0.052, hx + 0.095, hy - 0.032);
+  lit(g, q => { ell(q, hx + 0.058, hy - 0.013, 0.018, 0.015, "#ffb52e"); ell(q, hx + 0.063, hy - 0.013, 0.007, 0.011, "#140c08"); }); glow(g, hx + 0.058, hy - 0.013, 0.08, "#ffb030", 0.5);
+  g.save(); g.translate(hx - 0.012, hy - 0.085); g.rotate(-0.1); mat(g, "metal"); shape(g, gold, -0.1, 0.02, -0.125, -0.11, -0.068, -0.055, -0.045, -0.135, 0, -0.06, 0.045, -0.135, 0.068, -0.055, 0.125, -0.11, 0.1, 0.02);
+  rod(g, gold, 0.024, 0.024, -0.104, 0.008, 0.104, 0.008); for (const [x, y] of [[-0.125, -0.113], [-0.045, -0.138], [0.045, -0.138], [0.125, -0.113]]) orb(g, x, y, 0.017, 0.017, gold); mat(g, "gem"); orb(g, 0.02, 0.005, 0.023, 0.024, "#c3222a"); g.restore();
+  wing(0.03, 0, 0, 1);
 }
 function portalArch(g) {
   mat(g, "stone"); for (const [x, y, a, b] of [[-0.62, 0.42, 0.22, 0.11], [0.62, 0.42, 0.22, 0.11], [-0.86, 0.47, 0.11, 0.07], [0.9, 0.46, 0.1, 0.06]]) { const p = []; for (let i = 0; i < 7; i++) p.push(x + Math.cos(i * 0.9) * a, y + Math.sin(i * 0.9) * b); shape(g, "#4a4d50", ...p); }
@@ -888,7 +922,7 @@ const PAINT = {
       line(q, "#1a1028aa", 0.01, 0.05, -0.75, 0.09, -0.66, 0.06, -0.6); line(q, "#1a1028aa", 0.01, -0.12, -0.2, -0.07, -0.13); },
   gegner(g, c, i) {
     const a = i / PHASES * TAU, w = Math.sin(a), v = Math.cos(a), [kind, o] = SKIN[c.name] || ["man", { cloth: c.color }];
-    if (kind === "man") drawMan(g, c, w, v, o); else if (kind === "beast") drawBeast(g, c, w, v, o); else if (kind === "brute") drawBrute(g, c, w, v, o); else if (kind === "air") drawFlyer(g, c, w, o); else if (kind === "spider") drawSpider(g, c, a); else drawEnt(g, c, w, v);
+    if (kind === "man") drawMan(g, c, w, v, o); else if (kind === "beast") drawBeast(g, c, w, v, o); else if (kind === "brute") drawBrute(g, c, w, v, o); else if (kind === "air") drawFlyer(g, c, w, o); else if (kind === "spider") drawSpider(g, c, a); else drawGriffin(g, c, w, v);
   },
 };
 const bakeJob = ({ name, args, px, box, flip = 1, edge = false, grim = false }) => bake(px, box, g => PAINT[name](g, ...args), flip, edge, grim);
@@ -1018,6 +1052,11 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(KEY + k)); } catch { return null; } },
   set(k, v) { try { v === null ? localStorage.removeItem(KEY + k) : localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* ohne Speicher spielbar */ } },
 };
+// Gespeichertes Spiel oder null; ein ungültiges wird verworfen
+function savedGame() {
+  const d = store.get("-save"); if (validSave(d)) return d;
+  store.set("-save", null); return null;
+}
 
 /* ============================ Ton ============================ */
 // Geräusche und Menümusik stehen in sound.js
@@ -1470,7 +1509,7 @@ function draw(now) {
   for (const o of S.creeps) {
     if (!inView(o)) continue;
     const z = creepZoom(o); ctx.save(); ctx.translate(o.x, o.y);
-      const top = -(o.fly ? 1.0 : o.name.includes("reiter") ? 0.88 : 0.72) * z, wd = o.boss ? 1.3 : 0.58, f = Math.max(0, o.hp / o.max), hc = f > 0.6 ? "#4fd136" : f > 0.3 ? "#e8c832" : "#e0452f";
+      const top = -(o.fly ? 1.0 : o.name.includes("reiter") ? 0.88 : o.name === "Der Greiffenkönig" ? 0.86 : 0.72) * z, wd = o.boss ? 1.3 : 0.58, f = Math.max(0, o.hp / o.max), hc = f > 0.6 ? "#4fd136" : f > 0.3 ? "#e8c832" : "#e0452f";
       box(ctx, -wd / 2 - 0.03, top - 0.03, wd + 0.06, 0.14, "#0b0b0b"); box(ctx, -wd / 2, top, wd, 0.08, "#33201c"); box(ctx, -wd / 2, top, wd * f, 0.08, lin(ctx, 0, top, 0, top + 0.08, tint(hc, 0.4), hc, tint(hc, -0.35)));
     ctx.restore();
   }
@@ -1708,7 +1747,7 @@ function bests() {
 }
 // Ein neues Spiel verwirft das alte: dann erst nach zweitem Klick starten
 function chooseDiff(b) {
-  const loses = store.get("-save") || (started && !S.over && (S.wave || S.towers.length));
+  const loses = savedGame() || (started && !S.over && (S.wave || S.towers.length));
   if (!loses || b.dataset.sure) return start(b.dataset.diff);
   for (const o of $("sheet").querySelectorAll("[data-sure]")) disarm(o);
   b.dataset.sure = "1"; b.querySelector("small").innerHTML = '<span class="bad">Noch einmal klicken: Das bisherige Spiel geht verloren</span>';
@@ -1717,7 +1756,7 @@ function chooseDiff(b) {
 function disarm(b) { delete b.dataset.sure; b.querySelector("small").textContent = DIFFS[b.dataset.diff].note; }
 const diffButtons = () => Object.entries(DIFFS).map(([k, d]) => `<button type="button" data-diff="${k}">${d.name}<small>${d.note}</small></button>`).join("");
 function mainMenu() {
-  const s = store.get("-save"), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), running = started && !S.over;
+  const s = savedGame(), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), running = started && !S.over;
   openMenu(`<h1>Greiffenwald-TD</h1>
     <p>Aus dem Portal kommen 30 Wellen. Sie laufen über drei Runen zum Tor und dabei dreimal über den Fluss. Deine Türme bilden das Labyrinth: Versperre einer Brücke den Zugang, und die Gegner müssen einen Umweg nehmen.</p>
     <p>Achte auf den Rüstungstyp der nächsten Welle. Übriges Gold bringt nach jeder Welle 5% Zinsen, Bosse lassen Holz für die stärksten Ausbauten fallen.</p>
@@ -1803,10 +1842,12 @@ function crew(list, lobby = false) {                   // Namen kommen von ander
     return li;
   }));
 }
+const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // dann taugt der Einladungslink nicht für andere Rechner
 function lobbyMenu() {
   const d = net.room, host = isHost(), n = d.players.filter(p => p.here).length;
   openMenu(`<h1>Lobby</h1><p>Raumcode: <span class="code">${esc(d.code)}</span></p>
     <div class="row" style="margin:0 0 12px"><label>Einladungslink<input id="iLink" readonly></label><button type="button" data-act="copy" style="flex:0 1 140px">Link kopieren</button></div>
+    ${isLocal ? `<p id="local"><b class="gold">Der Link funktioniert nur auf diesem Computer.</b> Für andere Rechner öffne das Spiel über die Netzwerkadresse des Servers statt über ${location.hostname} und lade von dort ein.</p>` : ""}
     <ul class="crew" id="crew"></ul>
     <p style="margin:0">Karte: <b class="gold">${MAPS[n].name}</b>${n > 1 ? "" : " (ab 2 Spielern gibt es eigene Karten)"}. Schwierigkeit: <b class="gold">${DIFFS[d.diff].name}</b>${host ? "" : ". Der Gastgeber wählt, verteilt die Positionen und startet."}</p>
     ${host ? `<div class="row">${Object.entries(DIFFS).map(([k, o]) => `<button type="button" data-rdiff="${k}" aria-pressed="${k === d.diff}" class="${k === d.diff ? "main" : ""}">${o.name}<small>${o.note.replace(/^\d+/, Math.round(o.lives * MAPS[n].lives))}</small></button>`).join("")}</div>` : ""}
@@ -1840,7 +1881,7 @@ $("sheet").onclick = e => {
   if (b.dataset.swap) return net.send({ m: "swap", p: +b.dataset.swap });
   if (b.dataset.rdiff) return net.send({ m: "diff", diff: b.dataset.rdiff });
   if (b.dataset.diff) chooseDiff(b);
-  else if (b.dataset.act === "load") { quitNet(); const d = store.get("-save"); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== MAP_VERSION) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
+  else if (b.dataset.act === "load") { const d = savedGame(); if (!d) return mainMenu(); quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== MAP_VERSION) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
   else if (b.dataset.act === "resume") closeMenu();
   else if (b.dataset.act === "endless") act({ c: "endless" });
 };
