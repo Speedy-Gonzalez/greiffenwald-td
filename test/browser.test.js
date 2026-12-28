@@ -204,6 +204,30 @@ test("Voller Raum mit zwölf Spielern: Lobby, Plätze tauschen, Spielerleiste, G
   for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
 });
 
+test("Grafik: umschalten, merken, bei Ruckeln selbst vereinfachen", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await build(page, "Q", "pfeil");
+  const label = () => page.textContent("#bGfx"), idle = () => page.waitForFunction(() => !painters.some(w => w.jobs.length)), stutter = () => page.evaluate(() => { simple = false; maxDpr = 1; slow = 3; });
+  await page.evaluate(() => { gfx = "voll"; cycleGfx(); }); assert.match(await label(), /^Grafik: Auto/);
+  await idle(); await stutter(); await page.waitForFunction(() => simple); await page.waitForFunction(() => /einfache Grafik/.test(document.getElementById("log").textContent));
+  await page.waitForFunction(() => document.getElementById("bGfx").textContent === "Grafik: Auto (einfach)");
+  await page.click("#bGfx"); assert.equal(await label(), "Grafik: Einfach"); assert.equal(await page.evaluate(() => simple), true);
+  await page.reload(); assert.equal(await label(), "Grafik: Einfach"); assert.equal(await page.evaluate(() => simple), true);
+  await page.click('[data-act="load"]'); await page.waitForFunction(() => S.towers.length === 1 && [...arts.keys()].some(k => k.startsWith("turmpfeil")));
+  await page.click("#bGfx"); assert.equal(await label(), "Grafik: Voll");
+  await idle(); await stutter(); await page.evaluate(() => new Promise(r => { let n = 0; const f = () => ++n < 5 ? requestAnimationFrame(f) : r(); f(); })); assert.equal(await page.evaluate(() => simple), false);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Koop: Ringe folgen Stufe und Besitzer, auch herausgezoomt", { skip }, async t => {
+  const { a } = await coop(t); await build(a, "Q", "pfeil");
+  const has = k => a.waitForFunction(k => arts.has(k), k);
+  const [mine, shared] = await a.evaluate(() => [PCOL[0], SHARED]); await has(`besitzer${mine}`);
+  await a.evaluate(() => { S.towers[0].lvl = 2; }); await has("punkte2"); await a.evaluate(() => { S.towers[0].owner = -1; }); await has(`besitzer${shared}`);
+  await a.setViewportSize({ width: 1000, height: 500 }); await a.evaluate(() => { cam.z = 0; placeCam(); }); await a.waitForFunction(() => view.s / view.dpr < COARSE);
+  await has(`boden2|${shared}`); await a.waitForFunction(() => [...arts.keys()].some(k => k.startsWith("turmpfeil2|")));
+  assert.deepEqual(a.errors, []);
+});
+
 test("Koop: Turm voll ausbauen und spezialisieren", { skip }, async t => {
   const { a, b, room } = await coop(t); room.sim.S.players[0].gold = 9999; room.sim.S.players[0].wood = 9;
   for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.players[0].gold > 9000); await p.evaluate(() => { net.desyncs = 0; }); }   // das Geschenk selbst ist eine Abweichung
