@@ -111,6 +111,10 @@ const createSound = (() => {
     blitz:   { len: 1.6, vol: 0.48, wet: 0.45, gap: 0.09, n: 3, make: i => { i.burst(0, 0.07, 0.9, "highpass", 1300, 600); for (let k = 0; k < 7; k++) i.burst(rnd(0.01, 0.16), rnd(0.01, 0.04), rnd(0.3, 0.7), "bandpass", rnd(900, 3200), 700, 1.2); i.burst(0.02, 1.4, 0.8, "lowpass", 700, 60, 0.7, 0.02); i.thump(0.01, 90, 32, 0.8, 0.8); } },
     chaos:   { len: 1.4, vol: 0.45, wet: 0.5, gap: 0.09, n: 2, make: i => { i.osc("sawtooth", 0, 0.9, i.filter("lowpass", 700, 5, i.dirt(i.env(0, 0.9, 0.6, undefined, 0.05))), 110, 36); i.osc("sawtooth", 0, 0.9, i.filter("lowpass", 500, 3, i.env(0, 0.9, 0.5, undefined, 0.05)), 156, 51); i.thump(0, 100, 30, 1, 0.8); i.burst(0, 0.7, 0.4, "bandpass", 300, 1200, 2, 0.2); } },
     riss:    { len: 1.6, vol: 0.48, wet: 0.5, gap: 0.09, n: 2, make: i => { i.blast(0, 0.9, 1.1); i.bell(0, 82, 1.5, 0.25); i.metal(0, 116, [1, 1.41, 2.1], 1.1, 0.25); } },
+    // Zauber im Koop
+    zauber_frost:  { len: 2.6, vol: 0.55, wet: 0.55, gap: 0.2, top: 1, make: i => { i.burst(0, 1.8, 0.8, "bandpass", 1900, 220, 1.1, 0.12); i.thump(0.1, 110, 36, 1, 0.8); for (let k = 0; k < 14; k++) i.metal(rnd(0.05, 0.6), rnd(600, 1700), [1, 2.76], rnd(0.2, 0.8), 0.09); i.choir(0, [50, 57, 61], 2.4, 0.4, { attack: 0.3, release: 1.6 }); } },
+    zauber_meteor: { len: 3, vol: 0.75, wet: 0.5, gap: 0.2, top: 1, make: i => { i.burst(0, 0.4, 0.6, "bandpass", 1600, 200, 1, 0.15); i.blast(0.2, 1, 2); i.thump(0.2, 75, 26, 1.8, 0.8); i.rubble(0.4, 1.8, 0.5, 32, 120, 900); } },
+    zauber_rausch: { len: 2.6, vol: 0.6, wet: 0.45, gap: 0.2, top: 1, key: 1, make: i => { for (const [t, v] of [[0, 0.9], [0.18, 0.5], [0.36, 0.7], [0.54, 1]]) i.drum(t, 52, v, 0.9); for (const m of [38, 45, 50]) i.horn(0.1, m, 2.2, 0.3, undefined, 8); i.choir(0.5, [50, 57, 62], 2, 0.5, { attack: 0.15, release: 1.2, open: true }); } },
     // Ausgang der Partie
     win:     { len: 8.5, vol: 0.8, wet: 0.6, gap: 2, top: 1, key: 1, make: i => {
       const parts = [[0, 1.1, [38, 50, 57, 62]], [1, 0.6, [38, 50, 57, 65]], [1.5, 1.6, [34, 46, 58, 65, 70]], [3, 1.1, [36, 48, 60, 64, 67]], [4, 4.3, [38, 50, 57, 62, 66, 69]]];

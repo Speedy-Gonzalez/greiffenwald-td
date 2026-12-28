@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
-const { createSim, TOWERS, TYPES, MAPS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo, mapFor, livesFor, quorum, DIFFS, MAX_PLAYERS } = require("../sim.js"), H = 14;
+const { createSim, TOWERS, TYPES, MAPS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo, mapFor, livesFor, quorum, DIFFS, MAX_PLAYERS, SPELLS, SPELL_CD, TRIALS, meteorDmg, rainGold } = require("../sim.js"), H = 14;
 
 // Reproduzierbarer Zufall für die Testspieler
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
@@ -194,6 +194,106 @@ test("Spezialisierungen: nur im Koop, nur auf höchster Stufe, einmalig", () => 
   for (let i = 0; i < 3000; i++) { s.step(); o.step(); } assert.equal(o.hash(), s.hash()); assert.ok(s.S.kills > 0);
   const a = createSim(); a.reset("normal"); a.S.players[0].gold = 1e6; a.S.players[0].wood = 9; a.apply(0, { c: "build", t: "pfeil", x: 4, y: 4 });
   const id = a.S.towers[0].id; for (let u = 0; u < 3; u++) a.apply(0, { c: "up", id }); assert.match(a.apply(0, { c: "spec", id, k: 0 }), /nur im Koop/);
+});
+
+/* ---- Zauber und Prüfungen ---- */
+const ready = (s, v = true) => s.S.players.forEach((q, p) => { if (q.here && !q.gone && !s.S.spawn) s.apply(p, { c: "ready", v }); });
+const copy = s => { const o = createSim(); o.restore(JSON.parse(JSON.stringify(s.snapshot()))); return o; };
+const inStep = (s, n = 600) => { const o = copy(s); assert.equal(o.hash(), s.hash()); for (let i = 0; i < n; i++) { s.step(); o.step(); } assert.equal(o.hash(), s.hash()); };
+// Stellt Gegner der laufenden Welle an feste Orte
+function wave(n, spells, at, players = spells.length) {
+  const s = createSim(); s.reset("normal", players, { spells }); s.S.wave = n - 1; ready(s); s.step(); s.S.lives = 1e6;
+  s.S.creeps.forEach((c, i) => { if (at[i]) [c.x, c.y] = at[i]; }); return s;
+}
+
+test("Zauber: Regeln, Abklingzeit in Spielzeit, ungültige Ziele, Ausgeschiedene", () => {
+  const s = createSim(); s.reset("normal", 3, { spells: ["meteor", "gold", undefined] });
+  assert.deepEqual(s.S.players.map(q => q.spell), ["meteor", "gold", "frost"]);
+  const cast = (p, x, y) => s.apply(p, { c: "cast", x, y });
+  assert.match(cast(0, 5, 5), /ersten Welle/); ready(s); s.S.lives = 1e6;
+  assert.match(cast(0), /ungültig/); assert.match(cast(0, 71, 5), /ungültig/); assert.match(cast(0, 5, 45), /ungültig/); assert.match(cast(1, 5, 5), /ungültig/);
+  assert.equal(cast(0, 60, 5), null, "auch im Gebiet eines Mitspielers"); assert.match(cast(0, 60, 5), /erst in 90 s/);
+  for (let i = 0; i < SPELL_CD * 60 - 5; i++) s.step(); assert.match(cast(0, 5, 5), /erst in 1 s/); for (let i = 0; i < 10; i++) s.step(); assert.equal(cast(0, 5, 5), null);
+  s.apply(-1, { c: "gone", p: 2 }); assert.match(cast(2, 5, 5), /nicht mehr/);
+  const a = createSim(); a.reset("normal", 1, { spells: ["meteor"] }); a.apply(0, { c: "ready", v: true }); assert.match(a.apply(0, { c: "cast", x: 5, y: 5 }), /nur im Koop/);
+});
+
+test("Frostschlag: bremst alle im Umkreis, Bosse halb, unabhängig von Frosttürmen", () => {
+  const s = wave(5, ["frost", "frost"], [[10, 10], [11, 10], [40, 10]]), [boss, small, far] = s.S.creeps; assert.ok(boss.boss && !small.boss);
+  for (const c of [boss, small, far]) { c.fly = true; c.leg = 0; } small.immune = true;
+  assert.equal(s.apply(1, { c: "cast", x: 10, y: 10 }), null);
+  const moved = c => { const { x, y } = c; s.step(); return Math.hypot(c.x - x, c.y - y) * 60 / c.speed; };
+  const at = [boss, small, far].map(c => [c.x, c.y]); s.step(); [boss, small, far].forEach((c, i) => { const v = Math.hypot(c.x - at[i][0], c.y - at[i][1]) * 60 / c.speed; assert.ok(Math.abs(v - [0.7, 0.4, 1][i]) < 1e-6, `${i}: ${v}`); });
+  small.slow = 0.3; small.slowT = 2; assert.ok(Math.abs(moved(small) - 0.4) < 1e-6);        // der Turm schwächt ihn nicht ab
+  for (let i = 0; i < 60 * SPELLS.frost.time; i++) { small.slowT = 2; s.step(); } assert.ok(Math.abs(moved(small) - 0.7) < 1e-6);   // und verlängert ihn nicht
+});
+
+test("Meteor: Schaden an Boden und Luft, wächst mit der Welle, Kopfgeld und Holz gehen an den Besitzer der Welle", () => {
+  const s = wave(5, ["meteor", "meteor"], [[10, 10], [11, 10], [40, 10]]), [boss, small, far] = s.S.creeps, before = s.S.players.map(q => ({ ...q })), dmg = meteorDmg(5); small.fly = true; small.hp = 1; far.hp = 1;
+  const hp = boss.hp; assert.equal(s.apply(1, { c: "cast", x: 10, y: 10 }), null);
+  assert.ok(Math.abs(hp - boss.hp - dmg) < 1e-6); assert.ok(small.dead && !far.dead);
+  assert.equal(s.S.players[0].gold, before[0].gold + small.gold); assert.equal(s.S.players[1].gold, before[1].gold);
+  inStep(s); boss.hp = 1; s.S.players[0].cool = 0; const wood = s.S.players[0].wood; [boss.x, boss.y] = [10, 10];
+  assert.equal(s.apply(0, { c: "cast", x: 10, y: 10 }), null); assert.equal(s.S.players[0].wood, wood + MAPS[2].wood);
+  for (let n = 1; n < 40; n++) { assert.ok(meteorDmg(n) < meteorDmg(n + 1)); assert.ok(rainGold(n, 2) <= rainGold(n + 1, 2)); }
+});
+
+test("Kampfrausch: Türme aller Besitzer schießen schneller, auch nach einem Umbau, und hören wieder auf", () => {
+  const s = wave(2, ["rausch", "rausch"], []); for (const q of s.S.players) q.gold = 1e5;
+  for (const [p, x, y] of [[0, 23, 6], [1, 37, 6], [0, 5, 25]]) assert.equal(s.apply(p, { c: "build", t: "pfeil", x, y }), null);
+  const [a, b, far] = s.S.towers; a.x = 29; b.x = 31;                       // dicht beieinander, zwei Besitzer
+  assert.equal(s.apply(0, { c: "cast", x: 30, y: 6 }), null); assert.ok(a.rageT > 0 && b.rageT > 0 && !far.rageT);
+  a.x = 23; b.x = 37; assert.equal(s.apply(0, { c: "up", id: a.id }), null); assert.ok(a.rageT > 0); inStep(s, 60 * SPELLS.rausch.time + 5); assert.ok(a.rageT <= 0 && b.rageT <= 0);
+});
+
+test("Goldregen: jeder Anwesende bekommt gleich viel", () => {
+  const s = wave(8, ["gold", "gold", "gold"], []); s.apply(-1, { c: "gone", p: 2 }); const before = s.S.players.map(q => q.gold);
+  assert.equal(s.apply(0, { c: "cast" }), null); assert.deepEqual(s.S.players.map((q, i) => q.gold - before[i]), [rainGold(8, 3), rainGold(8, 3), 0]);
+});
+
+// Spielt ohne Türme; fast: Wellen sofort rufen, clear: alle Gegner verschwinden
+const clear = s => { for (const c of s.S.creeps) c.hp = 0; for (const c of [...s.S.creeps]) if (!c.dead) { c.dots = 1e9; c.dotT = 1; } s.step(); };
+function toBoss(n, players, seed, hooks) { const s = createSim(hooks); s.reset("normal", players, { seed }); s.S.lives = 1e6; s.S.wave = n - 1; ready(s); return s; }
+const spawnAll = s => { while (s.S.spawn) s.step(); };
+
+test("Abstimmung: nur zu den Bosswellen 5 bis 25 im Koop, änderbar, Gleichstand und Getrennte", () => {
+  for (let n = 1; n <= 30; n++) assert.equal(!!toBoss(n, 2, 3).S.vote, n % 5 === 0 && n < 30, `Welle ${n}`);
+  assert.equal(toBoss(5, 1, 3).S.vote, null); const e = createSim(); e.reset("normal", 2); e.S.endless = true; e.S.wave = 34; ready(e); assert.equal(e.S.vote, null);
+  const run = (votes, before = () => {}) => { const s = toBoss(5, 4, 3); votes.forEach((k, p) => { if (k !== null) assert.equal(s.apply(p, { c: "vote", k }), null); }); before(s); const { offer } = s.S.vote; spawnAll(s); ready(s); assert.equal(s.S.wave, 6); assert.equal(s.S.vote, null); assert.match(s.apply(0, { c: "vote", k: 1 }), /nicht abgestimmt/); return s.S.trials.length ? offer.indexOf(s.S.trials[0].k) + 1 : 0; };
+  assert.equal(run([null, null, null, null]), 0); assert.equal(run([1, null, null, null]), 1); assert.equal(run([2, 2, 1, 0]), 2); assert.equal(run([1, 1, 2, 2]), 0); assert.equal(run([1, 1, 0, 0]), 0); assert.equal(run([0, 0, 0, 1]), 0);
+  assert.equal(run([1, 1, 2, 2], s => s.apply(0, { c: "vote", k: 2 })), 2);                       // umentschieden
+  assert.equal(run([1, 1, 2, 2], s => s.apply(-1, { c: "here", p: 0, v: false })), 2); assert.equal(run([1, 1, 2, 2], s => s.apply(-1, { c: "gone", p: 3 })), 1);
+});
+
+test("Angebotene Prüfungen: zwei verschiedene, hängen nur von der Zufallszahl ab", () => {
+  const seen = new Set();
+  for (let seed = 0; seed < 4e9; seed += 123456789) { const { offer } = toBoss(5, 2, seed).S.vote; assert.equal(new Set(offer).size, 2); assert.ok(offer.every(k => TRIALS[k])); assert.deepEqual(toBoss(5, 2, seed).S.vote.offer, offer); seen.add(offer.join()); }
+  assert.equal(seen.size, 3);
+});
+
+test("Prüfungen gelten genau vier Wellen lang für Haupt- und Begleitwelle", () => {
+  for (const k of Object.keys(TRIALS)) {
+    const s = createSim(), t = TRIALS[k]; s.reset("normal", 2); s.S.trials = [{ k, from: 6, to: 9 }];
+    const plain = createSim(); plain.reset("normal", 2);
+    for (const n of [5, 6, 7, 8, 9, 10]) {
+      for (const o of [s, plain]) { o.S.wave = n - 1; o.S.spawn = null; ready(o); }
+      s.S.spawn.forEach((j, i) => { const p = plain.S.spawn[i], on = n > 5 && n < 10;
+        assert.ok(Math.abs(j.w.speed - p.w.speed * (on && t.speed || 1)) < 1e-9); assert.ok(Math.abs(j.w.hp - p.w.hp * (on && t.hp || 1)) <= 1); assert.ok(Math.abs(j.w.gold - p.w.gold * (on && t.gold || 1)) <= 1.2);     // beide Werte sind gerundet
+        assert.ok(Math.abs(j.left - p.left * (on && t.count || 1)) <= 1); });
+    }
+  }
+});
+
+test("Belohnung erst, wenn alle vier Wellen überstanden sind, auch wenn sie sich überlappen", () => {
+  const paid = []; let seed = 0; while (!toBoss(5, 2, seed).S.vote.offer.includes("eile")) seed += 999999999;
+  const s = toBoss(5, 2, seed, { trialDone(k, wood) { paid.push([k, wood, s.S.wave]); } });
+  s.apply(0, { c: "vote", k: s.S.vote.offer.indexOf("eile") + 1 }); assert.equal(s.trialAt(6), "eile"); assert.equal(s.trialAt(10), null); assert.equal(copy(s).hash(), s.hash());
+  spawnAll(s); clear(s); const wood = s.S.players.map(q => q.wood);
+  for (let n = 6; n <= 9; n++) { ready(s); assert.equal(s.S.wave, n); spawnAll(s); }              // Wellen 6 bis 9 sind gleichzeitig unterwegs
+  assert.equal(s.trialLeft(s.S.trials[0]), 4); ready(s); assert.equal(s.S.wave, 10); spawnAll(s); assert.ok(s.S.vote);
+  const only = n => { for (const c of s.S.creeps) if (c.w === n) { c.dots = 1e9; c.dotT = 1; c.regen = 0; } s.step(); };
+  for (const n of [9, 7, 6]) only(n); assert.deepEqual(paid, []); assert.equal(s.trialLeft(s.S.trials[0]), 1); inStep(s, 30);
+  only(8); assert.deepEqual(paid, [["eile", 1, 10]]); assert.deepEqual(s.S.players.map((q, i) => q.wood - wood[i]), [1, 1]); assert.deepEqual(s.S.trials, []);
 });
 
 test("Schnelle Wegprüfung liefert exakt dieselben Wege wie die volle Rechnung", () => {

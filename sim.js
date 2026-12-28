@@ -3,7 +3,7 @@
    Läuft unverändert im Browser (klassisches Skript) und in Node (Server, Tests).
    Alles hier muss auf jedem Rechner bitgenau gleich rechnen: kein Math.random, keine Uhrzeit,
    kein Math.hypot. Optik, Ton und Oberfläche hängen über Ereignisse (hooks) daran. */
-const SIM_VERSION = 7;     // erhöhen, wenn sich Regeln oder Protokoll ändern
+const SIM_VERSION = 8;     // erhöhen, wenn sich Regeln oder Protokoll ändern
 /* ============================ Spieldaten ============================ */
 // Route: Portal -> Rune I -> Rune II -> Rune III -> Tor. Jeder Abschnitt braucht freie Bahn auf der geraden Linie,
 // denn dort malt index.html den Pfad (Test: „Ohne Türme folgt der Weg dem gemalten Pfad“).
@@ -33,7 +33,7 @@ const SOLO_HP = 1.1;
    einschließlich der mittleren Spalte und Zeile. mirror() ergänzt den Rest.
    lanes: owner = Spieler, side = zweites Portal mit gemischter Begleitwelle, share = Größe der Wellen, points = Portal, Runen, Tor
    zones: Baugebiete je Spieler als Rechtecke [links, oben, rechts, unten], beide Ränder eingeschlossen. Der Rest gehört allen.
-   hp: Lebenspunkte der Gegner, gold: Faktor für Startgold und Kopfgeld, wood: Holz je Boss.
+   hp: Lebenspunkte der Gegner (im Koop 5% mehr als Ausgleich für die Zauber), gold: Faktor für Startgold und Kopfgeld, wood: Holz je Boss.
    empty: Neben leeren Plätzen fehlt die Hilfe der Nachbartürme. Um diesen Anteil, mal Anteil leerer Plätze, haben die Gegner weniger Lebenspunkte.
    lanes sind nach Spielern geordnet: Die ersten Plätze sind die, die auch bei wenigen Spielern besetzt sind.
    Jede Zeile von land braucht gleich viele Flüsse. Beim Ändern SIM_VERSION erhöhen. */
@@ -64,7 +64,7 @@ const strips = (gate, seats) => {
 const four = k => [[k, 0, 0], [k, 1, 0], [k, 0, 1], [k, 1, 1]], far = [[0, 0, 0], [0, 1, 1], [0, 1, 0], [0, 0, 1]];     // außen zuerst schräg gegenüber
 const MAPS = {
   1: { name: "Greiffenwald", theme: 0, hp: SOLO_HP, gold: 1, wood: 2, land: SOLO_LAND, zones: null, lanes: [{ owner: 0, side: false, share: 1, points: SOLO_POINTS }] },
-  2: { name: "Herbstfurt", theme: 1, hp: 1, gold: 1.5, wood: 3,
+  2: { name: "Herbstfurt", theme: 1, hp: 1.05, gold: 1.5, wood: 3,
     lanes: [...pair(0, ...HERBST), ...pair(1, ...HERBST, 61)],
     zones: [[[1, 1, 23, 31]], [zoneBox([1, 1, 23, 31], 61)]],
     land: mirror([
@@ -86,7 +86,7 @@ const MAPS = {
       "..................==...........",
       "..................==...........",
     ], true) },
-  3: { name: "Nebelmoor", theme: 2, hp: 1, gold: 1.5, wood: 3,
+  3: { name: "Nebelmoor", theme: 2, hp: 1.05, gold: 1.5, wood: 3,
     lanes: [...pair(0, ...NEBEL), ...pair(1, ...NEBEL, 71), ...pair(2, ...NEBEL_S)],
     zones: [NEBEL_ZONE, NEBEL_ZONE.map(b => zoneBox(b, 71)), [[1, 28, 69, 43]]],
     land: mirror([
@@ -136,7 +136,7 @@ const MAPS = {
       "..................~~................",
       "..................~~................",
     ]) },
-  4: { name: "Frostfeste", theme: 3, hp: 1, gold: 1.5, wood: 3,
+  4: { name: "Frostfeste", theme: 3, hp: 1.05, gold: 1.5, wood: 3,
     lanes: [...pair(0, ...FROST), ...pair(1, ...FROST, 81), ...pair(2, ...FROST, 0, 51), ...pair(3, ...FROST, 81, 51)],
     zones: [FROST_ZONE, FROST_ZONE.map(b => zoneBox(b, 81)), FROST_ZONE.map(b => zoneBox(b, 0, 51)), FROST_ZONE.map(b => zoneBox(b, 81, 51))],
     land: mirror([
@@ -167,7 +167,7 @@ const MAPS = {
       "...................~~.............o......",
       "...................~~....................",
     ], true) },
-  8: { name: "Moosgrund", theme: 0, hp: 1, empty: 0.5, gold: 1.5, wood: 3, ...strips(48, [...four(1), ...far]),
+  8: { name: "Moosgrund", theme: 0, hp: 1.05, empty: 0.5, gold: 1.5, wood: 3, ...strips(48, [...four(1), ...far]),
     land: mirror([
       "...........~~.......................~~...........",
       "........oo.~~.......................~~.oo........",
@@ -209,7 +209,7 @@ const MAPS = {
       "............~~.....................~~............",
       "............~~.....................~~............",
     ], true) },
-  12: { name: "Dämmerheide", theme: 1, hp: 1, empty: 0.35, gold: 1.5, wood: 3, ...strips(72, [...four(2), ...four(1), ...far]),
+  12: { name: "Dämmerheide", theme: 1, hp: 1.05, empty: 0.35, gold: 1.5, wood: 3, ...strips(72, [...four(2), ...four(1), ...far]),
     land: mirror([
       "...........~~......................~~.......................~~...........",
       "........oo.~~...................oo.~~.......................~~.oo........",
@@ -319,6 +319,25 @@ const FORMS = Object.fromEntries(Object.entries(SPECS).map(([type, list]) => [ty
 const formOf = t => t.spec === undefined ? TOWERS[t.type] : FORMS[t.type][t.spec];    // Werte des Turms samt Spezialisierung
 const specCost = t => t.lvl === 3 && t.spec === undefined && SPECS[t.type] ? { gold: TOWERS[t.type].gold * 6, wood: 1 } : null;
 
+/* Zauber im Koop: Jeder wählt in der Lobby einen und wirkt ihn überall auf der Karte, auch bei Mitspielern.
+   aim: braucht ein Zielfeld, r: Radius in Feldern, time: Wirkdauer in Spielsekunden. Stärke von Meteor und Goldregen: meteorDmg(), rainGold() */
+const SPELL_CD = 90;          // Spielsekunden bis zum nächsten Zauber
+const SPELLS = {
+  frost:  { name: "Frostschlag", short: "Frost", aim: true, r: 4.5, time: 6, slow: 0.6, col: "#8fdcff", text: "Verlangsamt alle Gegner im Umkreis 6 Sekunden lang um 60%, Bosse um 30%. Wirkt auch auf magieimmune Gegner." },
+  meteor: { name: "Meteor", short: "Meteor", aim: true, r: 3, col: "#ff8a3c", text: "Hoher Schaden an allen Gegnern im Umkreis, am Boden und in der Luft. Das Kopfgeld bekommt, wessen Welle es ist." },
+  rausch: { name: "Kampfrausch", short: "Rausch", aim: true, r: 4.5, time: 10, haste: 0.6, col: "#ff5a45", text: "Alle Türme im Umkreis greifen 10 Sekunden lang um 60% schneller an, egal wem sie gehören." },
+  gold:   { name: "Goldregen", short: "Gold", aim: false, col: "#f4c542", text: "Etwas Gold für jeden Spieler, mit jeder Welle mehr. Braucht kein Ziel." },
+};
+const FIRST_SPELL = Object.keys(SPELLS)[0];      // für alle, die nichts wählen
+/* Prüfungen im Koop: Zu jeder Bosswelle stimmt das Team ab, ob die nächsten TRIAL_WAVES Wellen schwerer werden.
+   speed, hp, count, gold sind Faktoren für die Gegner, wood: Holz für jeden, sobald alle diese Wellen überstanden sind */
+const TRIAL_WAVES = 4;
+const TRIALS = {
+  eile:  { name: "Eilmarsch", speed: 1.15, wood: 1, bad: "Gegner 15% schneller", good: "1 Holz für jeden" },
+  fell:  { name: "Dickes Fell", hp: 1.25, gold: 1.3, bad: "Gegner mit 25% mehr Leben", good: "30% mehr Kopfgeld" },
+  horde: { name: "Große Horde", count: 1.3, hp: 0.95, bad: "30% mehr, je 5% schwächer", good: "Kopfgeld für alle Gegner" },
+};
+
 // Name, Gestalt, Rüstung, Anzahl, HP-Faktor, Tempo, Farbe, Merkmale
 const WAVES = [
   ["Waldwichte", "man", "leicht", 10, 1, 1.5, "#7fae52"],
@@ -359,12 +378,18 @@ const DIFFS = {
 };
 const AIMS = { first: "Vorderster", strong: "Stärkster", near: "Nächster" };
 
+// Lebenspunkte der n-ten Welle, bevor sie auf ihre Gegner verteilt werden
+function waveHp(n) {
+  let total = 330 + 105 * n + 74 * n * n;
+  for (let i = LAST_WAVE; i < n; i++) total *= 1.11;
+  return total;
+}
+const meteorDmg = n => Math.round(waveHp(n) * 0.06);                     // gut die Hälfte eines gewöhnlichen Gegners der Welle
+const rainGold = (n, players) => Math.max(1, Math.round((12 + 3 * n) / players));   // je Spieler; geteilt, weil es bei vielen Spielern auch öfter regnet
 // Stärke der n-ten Welle; kind: Gegnerart, sonst die der Welle selbst
 function waveInfo(n, kind = n) {
   const d = WAVES[(kind - 1) % WAVES.length], o = d[7] || {};
-  const boss = d[1] === "boss";
-  let total = 330 + 105 * n + 74 * n * n;
-  for (let i = LAST_WAVE; i < n; i++) total *= 1.11;
+  const boss = d[1] === "boss", total = waveHp(n);
   return {
     n, name: d[0], look: d[1], armor: d[2], count: d[3], speed: d[5], color: d[6], boss,
     fly: d[1] === "air" || !!o.fly, immune: !!o.immune, regen: o.regen || 0,
@@ -396,7 +421,7 @@ const upCost = t => t.lvl >= 3 || TOWERS[t.type].wall ? null : { gold: Math.roun
 const sellValue = t => Math.floor(t.spent * 0.75);
 const dmgOf = t => formOf(t).dmg * LEVEL_DMG[t.lvl];
 const rangeOf = t => formOf(t).range + (formOf(t).aura || t.type === "klinge" ? 0 : t.lvl * 0.2);
-const cdOf = t => formOf(t).cd / (1 + (t.haste || 0));
+const cdOf = t => formOf(t).cd / (1 + (t.haste || 0) + (t.rageT > 0 ? SPELLS.rausch.haste : 0));
 const mayUse = (p, t) => t.owner === p || t.owner === -1;   // -1: gehört allen
 function traits(w) {
   const a = [ARMOR[w.armor] + "e Rüstung"];
@@ -433,11 +458,13 @@ function createSim(hooks = {}) {
   const zoneOf = (x, y) => M.zones ? M.zones.findIndex(z => z.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)) : -1;
   const emit = (name, ...args) => { if (hooks[name]) hooks[name](...args); };
 
-  function reset(diff, count = 1) {
+  // spells: gewählter Zauber je Spieler, seed: Zufallszahl des Servers, aus der die angebotenen Prüfungen folgen. Beides nur im Koop
+  function reset(diff, count = 1, { spells = [], seed = 1 } = {}) {
     const d = DIFFS[diff], map = mapFor(count); setMap(map, count);
     S = { diff, map, tick: 0, nextId: 1, hpMul: hpFor(count), lives: livesFor(diff, count), wave: 0, timer: 45, towers: [], creeps: [], shots: [], spawn: null,
       alive: {}, grid: new Array(N).fill(null), time: 0, over: false, won: false, endless: false, kills: 0,
-      players: Array.from({ length: count }, () => ({ gold: Math.round(d.gold * M.gold), wood: 0, ready: false, here: true, gone: false })) };
+      seed: seed >>> 0, vote: null, trials: [],            // vote: laufende Abstimmung { wave, offer }, trials: beschlossene Prüfungen { k, from, to } bis zur Belohnung
+      players: Array.from({ length: count }, (_, p) => ({ gold: Math.round(d.gold * M.gold), wood: 0, ready: false, here: true, gone: false, spell: count > 1 ? spells[p] || FIRST_SPELL : null, cool: 0, vote: -1 })) };
     repath();
     return S;
   }
@@ -699,6 +726,11 @@ function createSim(hooks = {}) {
       return null;
     }
     if (cmd.c === "send") return give(p, cmd.to, cmd.gold, cmd.wood);
+    if (cmd.c === "cast") return castSpell(p, cmd.x, cmd.y);
+    if (cmd.c === "vote") {                    // 0: keine Prüfung, 1 und 2: die angebotenen
+      if (!S.vote) return "Gerade wird nicht abgestimmt.";
+      me.vote = cmd.k; return null;
+    }
     const t = S.towers.find(o => o.id === cmd.id);
     if (!t) return "Der Turm steht nicht mehr.";
     if (!mayUse(p, t)) return "Der Turm gehört einem Mitspieler.";
@@ -715,6 +747,21 @@ function createSim(hooks = {}) {
     if (me.gold < gold) return "Nicht genug Gold.";
     if (me.wood < wood) return "Nicht genug Holz.";
     me.gold -= gold; me.wood -= wood; q.gold += gold; q.wood += wood; emit("sent", p, to, gold, wood);
+    return null;
+  }
+  function castSpell(p, x, y) {
+    const me = S.players[p], z = SPELLS[me.spell];
+    if (!z) return "Zauber gibt es nur im Koop.";
+    if (S.wave < 1) return "Zaubern geht ab der ersten Welle.";
+    if (me.cool > 0) return `${z.name} ist erst in ${Math.ceil(me.cool)} s wieder bereit.`;
+    if (z.aim ? !(x >= 0 && y >= 0 && x < W && y < H) : x !== undefined || y !== undefined) return "Dieses Ziel ist ungültig.";
+    me.cool = SPELL_CD;
+    const near = o => dist(o.x - x, o.y - y) <= z.r, gold = rainGold(S.wave, S.players.length);
+    emit("cast", p, me.spell, x, y, gold);
+    if (me.spell === "frost") { for (const c of S.creeps) if (!c.dead && near(c)) c.iceT = z.time; }
+    else if (me.spell === "meteor") { const dmg = meteorDmg(S.wave); for (const c of [...S.creeps]) if (near(c)) hurt(c, dmg, "chaos", null); }     // ohne Schützen geht das Kopfgeld an den, dessen Welle es ist
+    else if (me.spell === "rausch") { for (const t of S.towers) if (near(t)) t.rageT = z.time; }
+    else earn(gold);
     return null;
   }
   function checkReady() {
@@ -738,29 +785,65 @@ function createSim(hooks = {}) {
   }
   const earn = (gold, wood = 0) => { for (const q of S.players) if (!q.gone) { q.gold += gold; q.wood += wood; } };
 
+  /* ---- Prüfungen ---- */
+  // Stimmen für „keine“ und die beiden angebotenen; Getrennte und Ausgeschiedene zählen nicht
+  const votes = () => { const n = [0, 0, 0]; for (const q of S.players) if (q.here && !q.gone && q.vote >= 0) n[q.vote]++; return n; };
+  // Ergebnis nach jetzigem Stand: die meisten Stimmen, bei Gleichstand keine Prüfung
+  function leading() { const n = votes(), top = Math.max(...n), i = n.indexOf(top); return i > 0 && n.lastIndexOf(top) === i ? S.vote.offer[i - 1] : null; }
+  // Prüfung der n-ten Welle; solange abgestimmt wird, die gerade führende
+  function trialAt(n) {
+    const t = S.trials.find(o => n >= o.from && n <= o.to); if (t) return t.k;
+    return S.vote && n > S.vote.wave && n <= S.vote.wave + TRIAL_WAVES ? leading() : null;
+  }
+  function openVote() {
+    S.seed = (Math.imul(S.seed, 1664525) + 1013904223) >>> 0;
+    const all = Object.keys(TRIALS), out = Math.floor(S.seed / 4294967296 * all.length);      // eine bleibt draußen
+    S.vote = { wave: S.wave, offer: all.filter((_, i) => i !== out) }; for (const q of S.players) q.vote = -1;
+    emit("voteOpen", S.vote);
+  }
+  function closeVote() {
+    const k = leading(), from = S.vote.wave + 1, to = S.vote.wave + TRIAL_WAVES;
+    if (k) S.trials.push({ k, from, to });
+    S.vote = null; emit("voteDone", k, from, to);
+  }
+  // Wie viele Wellen der Prüfung sind noch nicht überstanden? Wellen können sich überlappen, deshalb zählt nicht S.wave
+  const trialLeft = t => { let n = 0; for (let i = t.from; i <= t.to; i++) if (i > S.wave || S.alive[i]) n++; return n; };
+  function payTrials() {
+    for (const t of S.trials.filter(o => !trialLeft(o))) {
+      const wood = TRIALS[t.k].wood || 0; earn(0, wood); S.trials.splice(S.trials.indexOf(t), 1); emit("trialDone", t.k, wood);
+    }
+  }
+
   /* ---- Wellen ---- */
+  // Haupt- und Begleitwelle n mit Schwierigkeit, Spielerzahl und Prüfung. many: Faktor für die Anzahl
+  function wavesAt(n) {
+    const trial = trialAt(n), f = TRIALS[trial] || {};
+    const tough = w => ({ ...w, hp: Math.round(w.hp * DIFFS[S.diff].hp * S.hpMul * (f.hp || 1)), gold: Math.max(1, Math.round(w.gold * M.gold * (f.gold || 1))), speed: w.speed * (f.speed || 1), many: f.count || 1 });
+    return { w: tough(waveInfo(n)), escort: S.map > 1 ? tough(escortInfo(n)) : null, trial };
+  }
   function callWave() {
     if (S.over || S.spawn) return;
     if (S.wave >= LAST_WAVE && !S.endless) return;
     const early = S.timer !== null && S.wave > 0 ? Math.floor(S.timer / 2) : 0;
     if (early > 0) earn(early);
     for (const q of S.players) q.ready = false;
+    if (S.vote) closeVote();
     S.wave++; S.timer = null;
-    const tough = w => ({ ...w, hp: Math.round(w.hp * DIFFS[S.diff].hp * S.hpMul), gold: Math.max(1, Math.round(w.gold * M.gold)) });
-    const w = tough(waveInfo(S.wave)), escort = S.map > 1 ? tough(escortInfo(S.wave)) : null;
+    const { w, escort } = wavesAt(S.wave);
     // Jede Bahn bekommt ihre eigene Welle, bei ausgeschiedenen Spielern halb so groß
     S.spawn = LANES.map((l, lane) => {
       const part = l.share * (S.players[l.owner].gone ? 0.5 : 1), v = { ...(l.side ? escort : w) };
-      if (v.boss) { v.hp = Math.round(v.hp * part); v.gold = Math.round(v.gold * part); } else v.count = Math.max(1, Math.round(v.count * part));
+      if (v.boss) { v.hp = Math.round(v.hp * part); v.gold = Math.round(v.gold * part); } else v.count = Math.max(1, Math.round(v.count * part * v.many));
       return { lane, w: v, left: v.count, t: 0, gap: v.boss ? 1 : Math.min(0.9, 14 / v.count) / (v.speed / 1.5) };
     });
     S.alive[S.wave] = S.spawn.reduce((n, j) => n + j.left, 0);
     emit("waveCalled", w, early, escort);
+    if (S.map > 1 && w.boss && !S.endless && S.wave < LAST_WAVE) openVote();
   }
   function spawnCreep(w, lane) {
     const [x, y] = LANES[lane].points[0], n = S.nextId++;
     const c = { id: n, lane, w: w.n, name: w.name, look: w.look, color: w.color, armor: w.armor, boss: w.boss, fly: w.fly, immune: w.immune, regen: w.regen,
-      hp: w.hp, max: w.hp, speed: w.speed, gold: w.gold, x, y, cx: x, cy: y, nx: x, ny: y, leg: 0, slow: 0, slowT: 0, dots: 0, dotT: 0, dotSrc: null, dir: 1, ph: n * 2.39 % 6, hit: 0, born: S.time };
+      hp: w.hp, max: w.hp, speed: w.speed, gold: w.gold, x, y, cx: x, cy: y, nx: x, ny: y, leg: 0, slow: 0, slowT: 0, iceT: 0, dots: 0, dotT: 0, dotSrc: null, dir: 1, ph: n * 2.39 % 6, hit: 0, born: S.time };
     S.creeps.push(c); emit("spawned", c);
   }
   function remaining(c) {
@@ -777,7 +860,9 @@ function createSim(hooks = {}) {
   }
   function moveCreep(c, dt) {
     const pts = LANES[c.lane].points;
-    let left = c.speed * (c.slowT > 0 ? 1 - c.slow : 1) * dt;
+    // iceT: Frostschlag, zählt getrennt von den Frosttürmen, sonst würden sie seine Wirkung verkürzen oder endlos verlängern
+    const slow = Math.max(c.slowT > 0 ? c.slow : 0, c.iceT > 0 ? SPELLS.frost.slow * (c.boss ? 0.5 : 1) : 0);
+    let left = c.speed * (1 - slow) * dt;
     for (let guard = 0; left > 0 && guard < 8; guard++) {
       const [tx, ty] = c.fly ? pts[c.leg + 1] : [c.nx, c.ny];
       const dx = tx - c.x, dy = ty - c.y, d = dist(dx, dy);
@@ -803,7 +888,7 @@ function createSim(hooks = {}) {
     if (S.over || S.lives <= 0) return;
     const bonus = 10 + c.w * 2, interest = S.players.map(q => q.gone ? 0 : Math.min(60, Math.floor(q.gold * 0.05)));
     earn(bonus); S.players.forEach((q, i) => { q.gold += interest[i]; });
-    emit("waveDone", c.w, bonus, interest);
+    emit("waveDone", c.w, bonus, interest); payTrials();
   }
   function finish(won) { S.over = true; S.won = won; emit("finish", won); }
   function hurt(c, amount, atk, src, vsBoss = 1) {
@@ -842,6 +927,7 @@ function createSim(hooks = {}) {
   function fire(t, dt) {
     const d = formOf(t);
     t.kick = Math.max(0, t.kick - dt * 6);
+    if (t.rageT > 0) t.rageT -= dt;
     if (!d.dmg) return;
     t.cd -= dt;
     if (t.cd > 0) return;
@@ -886,6 +972,7 @@ function createSim(hooks = {}) {
   function step(dt = TICK) {
     if (S.over) return;
     S.tick++; S.time += dt;
+    for (const q of S.players) if (q.cool > 0) q.cool = Math.max(0, q.cool - dt);
     if (S.spawn) {
       for (const j of S.spawn) { j.t -= dt; if (j.t <= 0) { j.t += j.gap; spawnCreep(j.w, j.lane); j.left--; } }
       S.spawn = S.spawn.filter(j => j.left); if (!S.spawn.length) S.spawn = null;
@@ -894,6 +981,7 @@ function createSim(hooks = {}) {
       if (c.dead) continue;
       if (c.regen) c.hp = Math.min(c.max, c.hp + c.max * c.regen * dt);
       if (c.slowT > 0) c.slowT -= dt;
+      if (c.iceT > 0) c.iceT -= dt;
       c.hit -= dt;
       if (c.dotT > 0) { c.dotT -= dt; hurt(c, c.dots * dt, "normal", c.dotSrc); if (c.dead) continue; }
       moveCreep(c, dt);
@@ -933,11 +1021,12 @@ function createSim(hooks = {}) {
   function hash() {
     let h = 0x811c9dc5;
     const add = v => { f64[0] = v + 0; h = Math.imul(h ^ u32[0], 16777619); h = Math.imul(h ^ u32[1], 16777619); h ^= h >>> 15; };
-    for (const v of [S.tick, S.nextId, S.lives, S.wave, S.timer ?? -1, S.kills, +S.over, +S.endless]) add(v);
+    for (const v of [S.tick, S.nextId, S.lives, S.wave, S.timer ?? -1, S.kills, +S.over, +S.endless, S.seed, S.vote ? S.vote.wave : -1]) add(v);
+    const trialNo = k => Object.keys(TRIALS).indexOf(k); for (const k of S.vote ? S.vote.offer : []) add(trialNo(k)); for (const t of S.trials) { add(trialNo(t.k)); add(t.from); }
     for (const j of S.spawn || []) { add(j.lane); add(j.left); add(j.t); }
-    for (const q of S.players) { add(q.gold); add(q.wood); add(q.ready + q.here * 2 + q.gone * 4); }
-    for (const t of S.towers) { add(t.id); add(t.owner); add(t.lvl); add(t.cd); add(id(t.x, t.y)); add(TYPES.indexOf(t.type)); add(t.spec ?? -1); add(Object.keys(AIMS).indexOf(t.aim)); }
-    for (const c of S.creeps) for (const v of [c.id, c.lane, c.hp, c.x, c.y, c.leg, c.slow, c.slowT, c.dots, c.dotT]) add(v);
+    for (const q of S.players) { add(q.gold); add(q.wood); add(q.ready + q.here * 2 + q.gone * 4); add(Object.keys(SPELLS).indexOf(q.spell)); add(q.cool); add(q.vote); }
+    for (const t of S.towers) { add(t.id); add(t.owner); add(t.lvl); add(t.cd); add(id(t.x, t.y)); add(TYPES.indexOf(t.type)); add(t.spec ?? -1); add(t.rageT || 0); add(Object.keys(AIMS).indexOf(t.aim)); }
+    for (const c of S.creeps) for (const v of [c.id, c.lane, c.hp, c.x, c.y, c.leg, c.slow, c.slowT, c.iceT, c.dots, c.dotT]) add(v);
     for (const s of S.shots) { add(s.x); add(s.y); add(s.dmg); }
     return h >>> 0;
   }
@@ -963,7 +1052,7 @@ function createSim(hooks = {}) {
     return S;
   }
 
-  return { get S() { return S; }, get map() { return M; }, get lanes() { return LANES; }, get fields() { return fields; }, reset, step, apply, checkBuild, route, routes: f => LANES.map((_, k) => route(f, k)), zoneOf, lengthWithout, isSolid, snapshot, restore, hash, saveData, loadData };
+  return { get S() { return S; }, get map() { return M; }, get lanes() { return LANES; }, get fields() { return fields; }, reset, step, apply, checkBuild, route, routes: f => LANES.map((_, k) => route(f, k)), zoneOf, wavesAt, trialAt, trialLeft, votes, lengthWithout, isSolid, snapshot, restore, hash, saveData, loadData };
 }
 
-if (typeof module !== "undefined") module.exports = { SIM_VERSION, MAPS, MAP_VERSION, LAST_WAVE, BUILD_TIME, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, AIMS, MAX_PLAYERS, MAX_XY, mapFor, livesFor, quorum, waveInfo, escortInfo, upCost, specCost, SPECS, FORMS, sellValue, validSave, createSim };
+if (typeof module !== "undefined") module.exports = { SIM_VERSION, MAPS, MAP_VERSION, LAST_WAVE, BUILD_TIME, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, AIMS, MAX_PLAYERS, MAX_XY, mapFor, livesFor, quorum, waveInfo, escortInfo, upCost, specCost, SPECS, FORMS, SPELLS, SPELL_CD, FIRST_SPELL, TRIALS, TRIAL_WAVES, meteorDmg, rainGold, sellValue, validSave, createSim };

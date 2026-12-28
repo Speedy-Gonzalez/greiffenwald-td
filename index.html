@@ -157,6 +157,11 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 #sheet .crew .nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sheet .crew select { margin-left: 10px; padding: 1px 4px; font: inherit; font-size: 14px; color: var(--text); background: var(--pit); border: 1px solid #87693a; border-radius: 3px; }
 #sheet .crew.many select { margin-left: auto; flex: none; }
+#sheet .crew .spell { margin-left: 8px; font-size: 14px; font-weight: 700; }
+#sheet .crew.many .spell { margin: 0; flex: none; }
+#sheet .own { display: flex; gap: 10px; align-items: center; margin: 0 0 10px; }
+#sheet .own label { flex: none; } #sheet .own span { font-size: 15px; line-height: 1.2; color: var(--muted); min-height: 2.4em; }
+#sheet .own select { margin-left: 8px; padding: 4px 6px; font: inherit; color: var(--text); background: var(--pit); border: 1px solid #87693a; border-radius: 3px; }
 .dot { display: inline-block; min-width: 18px; height: 18px; border-radius: 9px; margin-right: 6px; box-shadow: 0 0 0 1px #000, 0 0 5px #0008; color: #0b0f12; font: 700 13px/18px var(--body); text-align: center; vertical-align: 1px; }
 
 #players { position: absolute; left: 16px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; max-width: calc(100% - 40px - var(--mini, 210px)); }
@@ -173,6 +178,25 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 #players.many button.who:hover { color: var(--gold); }
 #players small { font-size: 14px; font-weight: 500; margin-left: 7px; }
 #players button { pointer-events: auto; margin-left: 5px; padding: 1px 6px; min-height: 0; font-size: 13px; line-height: 1.3; }
+/* Unten rechts im Koop: Abstimmung, laufende Prüfungen, eigener Zauber */
+#dock { position: absolute; right: 16px; bottom: 10px; display: flex; gap: 8px; align-items: flex-end; pointer-events: none; }
+#dock[hidden], #vote[hidden], #cast[hidden] { display: none; }
+#dock button { pointer-events: auto; border: 1px solid #87693a; border-radius: 3px; background: linear-gradient(#434e54, #1b2124); box-shadow: inset 0 1px 0 #ffffff2b, 0 2px 5px #000; font-weight: 700; font-size: 15px; line-height: 1.2; text-align: left; padding: 5px 9px; }
+#dock button:hover:not(:disabled), #dock button.on { border-color: var(--gold); box-shadow: 0 0 0 1px #000, 0 0 10px #f4c54299; }
+#dock button:disabled { cursor: default; opacity: .7; }
+#dock small { display: block; font-weight: 500; font-size: 14px; }
+#vote { padding: 6px 8px 8px; background: #0b0f12e6; border: 1px solid #a8823f; border-radius: 3px; }
+#vote p { margin: 0 0 5px; font-weight: 700; color: var(--gold); font-size: 15px; }
+#vote .opts { display: flex; gap: 6px; }
+#vote button { width: 190px; display: grid; align-content: start; }
+#stage.voting #log { max-width: max(240px, calc(100% - 800px)); }      /* Meldungen laufen nicht unter das Feld */
+#vote .by { display: flex; flex-wrap: wrap; gap: 2px; min-height: 16px; margin-top: 3px; }
+#vote .by .dot { margin: 0; min-width: 14px; height: 14px; line-height: 14px; font-size: 11px; }
+#trials { display: grid; gap: 4px; }
+#trials div { padding: 4px 9px; background: #0b0f12e6; border: 1px solid #a8823f; border-radius: 3px; font-weight: 700; font-size: 15px; line-height: 1.2; }
+#cast { width: 150px; } #cast.wait { color: var(--muted); }
+#stage.coop #tip { bottom: 76px; }
+#waves li .trial { color: var(--gold); }
 #link { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); padding: 10px 18px; background: #0b0f12f2; border: 1px solid var(--gold); border-radius: 3px; font-weight: 700; pointer-events: none; }
 #link[hidden] { display: none; }
 
@@ -199,6 +223,7 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
   #sheet .row { margin-top: 9px; }
   #sheet button { padding: 6px 12px; line-height: 1.25; }
 }
+@media (max-height: 620px) { #sheet .own { margin-bottom: 4px; } #sheet .own select { padding: 1px 6px; } #sheet .own span { font-size: 14px; line-height: 1.1; min-height: 0; } #sheet .crew { margin-bottom: 6px; } }
 @media (max-height: 560px) { #hero { height: 56px; } #sheet h1 { font-size: 30px; } #sheet p { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { #banner { transition: none; } }
 </style>
@@ -222,6 +247,11 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
   <div id="log" aria-live="polite"></div>
   <div id="players" hidden></div>
   <canvas id="mini" aria-label="Übersichtskarte: Klicken verschiebt den Ausschnitt" hidden></canvas>
+  <div id="dock" hidden>
+    <div id="vote" role="group" aria-labelledby="voteTitle" hidden><p id="voteTitle"></p><div class="opts"></div></div>
+    <div id="trials"></div>
+    <button id="cast" type="button" hidden></button>
+  </div>
   <div id="banner"></div>
   <div id="link" role="status" hidden></div>
   <div id="tip" hidden></div>
@@ -1009,6 +1039,18 @@ const sim = createSim({
     if (to === me) { say(`${nameOf(p)} schickt dir ${what}`, "gold"); sound.play("coins"); }
     else if (p === me) say(`${what} an ${nameOf(to)} geschickt`, "good");
   },
+  cast(p, k, x, y, gold) {
+    const z = SPELLS[k], who = p === me ? "Du wirkst" : `${nameOf(p)} wirkt`, now = performance.now();
+    say(`${who} ${z.name}${k === "gold" ? `: +${gold} Gold für jeden` : ""}`, k === "gold" ? "gold" : "good"); sound.play(k === "gold" ? "coins" : `zauber_${k}`);
+    if (!z.aim) { const [x0, y0, x1, y1] = seen(); for (let i = 0; i < 40; i++) puff(x0 + Math.random() * (x1 - x0), y0 + Math.random() * (y1 - y0), z.col, 3, true); return; }
+    pings.push({ x, y, p, t: now }); pings = pings.slice(-12);           // auch auf der Übersichtskarte zu sehen
+    FX.push({ k: "ring", x, y, r: z.r, col: z.col, t: 0, life: 0.7 }, { k: "zone", x, y, r: z.r, col: z.col, t: 0, life: z.time || 0.8 }); flash(x, y, z.r, z.col);
+    if (k === "meteor") { FX.push({ k: "fall", x, y, t: 0, life: 0.45 }); shake = Math.max(shake, 0.6); decal({ x, y, r: 1.6, burn: true }); smoke(x, y, "#4a443e", 14, 0.45); puff(x, y, "#ffb347", 40, true); }
+    else for (let i = 0; i < 12; i++) puff(x + Math.cos(i * 0.52) * z.r * 0.7, y + Math.sin(i * 0.52) * z.r * 0.6, z.col, 3, true);
+  },
+  voteOpen(v) { say(`Abstimmung: Prüfung für die Wellen ${v.wave + 1} bis ${v.wave + TRIAL_WAVES}`, "gold"); sound.play("ping"); },
+  voteDone(k, from, to) { say(k ? `Prüfung für die Wellen ${from} bis ${to}: ${TRIALS[k].name}` : `Keine Prüfung für die Wellen ${from} bis ${to}`, k ? "gold" : ""); },
+  trialDone(k, wood) { say(`Prüfung ${TRIALS[k].name} bestanden${wood ? `: +${wood} Holz für jeden` : ""}`, "good"); if (wood) sound.play("coins"); },
   waveDone(n, bonus, interest) { say(`Welle ${n} überstanden: +${bonus} Gold, +${interest[me]} Zinsen`, "gold"); sound.play("done"); },
   spawned(c) { if (c.boss) { shake = 0.8; flash(c.x, c.y, 2.5, "#a85cff"); smoke(c.x, c.y, "#4a3560", 10, 0.35); sound.play("roar", { delay: 0.6 }); } },
   leaked(c, cost) { wound = 1; say(`${c.name} durchgebrochen: −${cost} Leben`, "bad"); sound.play("leak"); },
@@ -1522,7 +1564,7 @@ function draw(now) {
   const [vx0, vy0, vx1, vy1] = seen(2.5), inView = o => o.x > vx0 && o.x < vx1 && o.y > vy0 && o.y < vy1;
   const things = [...(mapNo > 1 ? [{ o: { x: 0, y: 0 }, y: GATE[1], k: 3 }] : []), ...ROCKS.filter(inView).map(o => ({ o, y: o.y, k: 2 })), ...S.towers.filter(inView).map(o => ({ o, y: o.y, k: 0 })), ...S.creeps.filter(inView).map(o => ({ o, y: o.y + (o.fly ? 500 : 0), k: 1 }))].sort((p, q) => p.y - q.y);
   for (const { o, k } of things) {
-    if (!k && lean) { leanTower(o); if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, o.x - 0.36, o.y + 0.3); continue; }
+    if (!k && lean) { if (o.rageT > 0) glow(ctx, o.x, o.y, 0.75, SPELLS.rausch.col, 0.7); leanTower(o); if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, o.x - 0.36, o.y + 0.3); continue; }
     ctx.save(); ctx.translate(o.x, o.y);
     if (k === 2) { const [name, box] = ROCK_ART[o.c]; if (o.c === "t") ctx.translate(0, 0.25); part(ctx, name, o.c === "t" ? MAPS[mapNo].theme : 0, box, o.v, 3); }
     else if (k === 3) drawGate(ctx, t);
@@ -1531,11 +1573,11 @@ function draw(now) {
       if (o.lvl > 1) { const i = Math.floor(t * 1.25 * RING_STEPS) % RING_STEPS; ctx.globalAlpha = 0.55 + Math.sin(t * 2.5 + o.x) * 0.2; put(art(`stufe${o.lvl}|${i}`, RING_BOX, g => levelRing(g, o.lvl, i / RING_STEPS * 0.2))); ctx.globalAlpha = 1; if (o.lvl > 2) glow(ctx, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
       if (a < 1) { ctx.translate(0, 0.4); ctx.scale(2 - b, Math.max(0.05, b)); ctx.translate(0, -0.4); }
       if (joined) { const col = ownerCol(o); put(art(`besitzer${col}`, RING_BOX, g => ownerRing(g, col))); }
-      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); if (o.lvl) put(art(`punkte${o.lvl}`, RING_BOX, g => levelDots(g, o.lvl))); if (o.spec !== undefined) specMark(ctx, o.spec); if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25);
+      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); if (o.lvl) put(art(`punkte${o.lvl}`, RING_BOX, g => levelDots(g, o.lvl))); if (o.spec !== undefined) specMark(ctx, o.spec); if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25); if (o.rageT > 0) glow(ctx, 0, 0, 0.75, SPELLS.rausch.col, 0.55 + Math.sin(t * 9) * 0.2);
       if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, -0.36, 0.3); }      // außerhalb des eigenen Gebiets steht dabei, wem er gehört
     else {
       const z = creepZoom(o), grow = Math.min(1, 0.15 + (S.time - (o.born ?? -9)) * 2.2); o.face = (o.face ?? o.dir) + (o.dir - (o.face ?? o.dir)) * Math.min(1, dt * 12); ctx.save(); ctx.scale(z * grow, z * grow); if (grow < 1) glow(ctx, 0, -0.15, 0.6, "#a85cff", 1 - grow); drawCreep(ctx, o, t); ctx.restore();
-      if (o.slowT > 0) { glow(ctx, 0, 0.12, 0.45 * z, "#5cc4ff", 0.7, 0.25 * z); if (!lean) for (const x of [-0.17, 0.02, 0.19]) crystal(ctx, x * z, 0.2 * z, 0.035, 0.15, "#8fdcff", x * 0.2); }
+      if (o.slowT > 0 || o.iceT > 0) { glow(ctx, 0, 0.12, 0.45 * z, "#5cc4ff", 0.7, 0.25 * z); if (!lean) for (const x of [-0.17, 0.02, 0.19]) crystal(ctx, x * z, 0.2 * z, 0.035, 0.15, "#8fdcff", x * 0.2); }
       if (o.dotT > 0) if (lean) glow(ctx, 0, -0.3 * z, 0.3 * z, "#8bd42e", 0.7); else for (let i = 0; i < 3; i++) { const p = (t * 0.9 + i / 3) % 1; glow(ctx, Math.sin(i * 2.4 + t) * 0.15 * z, (-0.15 - p * 0.5) * z, 0.13, "#8bd42e", (1 - p) * 0.9); }
     }
     ctx.restore();
@@ -1552,6 +1594,8 @@ function draw(now) {
     if (f.k === "corpse") { const c = f.c, z = creepZoom(c); ctx.save(); ctx.translate(c.x, c.y + (c.fly ? (1 - q) * 0.5 : 0.05)); ctx.scale(z, z); ctx.translate(0, 0.18); ctx.rotate(-(c.dir || 1) * Math.min(1, (1 - q) * 2.2) * 1.45); ctx.translate(0, -0.18); drawCreep(ctx, c, 0); ctx.restore(); continue; }
     if (f.k === "bit") { if (f.lit) glow(ctx, f.x, f.y, f.r * 2.6, f.col, 1); ell(ctx, f.x, f.y, f.r * q, f.r * q, f.col); }
     else if (f.k === "smoke") { ctx.globalAlpha = q * 0.5; const r = f.r * (1.7 - q); ell(ctx, f.x, f.y, r, r * 0.85, f.col); ell(ctx, f.x - r * 0.25, f.y - r * 0.25, r * 0.55, r * 0.5, "#ffffff22"); }
+    else if (f.k === "zone") { ctx.globalAlpha = Math.min(1, q * 4); circle(f.x, f.y, f.r, f.col + "1c", f.col + "99"); }      // so lange der Zauber wirkt
+    else if (f.k === "fall") { ctx.globalCompositeOperation = "lighter"; for (let i = 0; i < 7; i++) glow(ctx, f.x + i * 0.55, f.y - i * 1.1, 1.1 - i * 0.12, i < 2 ? "#fff0c0" : "#ff7a2b", q); ctx.globalCompositeOperation = "source-over"; }
     else if (f.k === "flash") { glow(ctx, f.x, f.y, f.r * (1.3 - q * 0.4), f.col, q); glow(ctx, f.x, f.y, f.r * 0.5, "#fff6dc", q); }
     else if (f.k === "ring") { const r = f.r * (1 - q * q * 0.7); for (const [w, a] of [[0.16, 0.35], [0.05, 0.95]]) { ctx.globalAlpha = q * a; ctx.strokeStyle = f.col; ctx.lineWidth = w; ctx.beginPath(); ctx.ellipse(f.x, f.y, r, r * 0.85, 0, 0, TAU); ctx.stroke(); } }
     else if (f.k === "bolt") {
@@ -1585,6 +1629,7 @@ function draw(now) {
   if (joined) drawMates(now, t);
   if (drag && drag.on) { const [x0, y0, x1, y1] = dragRect(); box(ctx, x0, y0, x1 - x0, y1 - y0, "#7dff6a1c"); ctx.strokeStyle = "#7dff6a"; ctx.lineWidth = 0.05; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
   if (started || joined) prebake();
+  if (casting && hover) { const z = mySpell(); circle(hover[0], hover[1], z.r, z.col + "26", z.col); }
   if (mode && hover) {
     const [x, y] = hover, ok = preview && !preview.err, r = TOWERS[mode].range; if (r) circle(x, y, r, ok ? "#7dff6a10" : "#ff5a4510", ok ? "#7dff6a88" : "#ff5a4588");
     box(ctx, x - 0.5, y - 0.5, 1, 1, ok ? "#5fe04a66" : "#ff412c66"); ctx.save(); ctx.globalAlpha = 0.75; ctx.translate(x, y); drawTower(ctx, mode, 0, -1.57, 0, t); ctx.restore();
@@ -1684,7 +1729,51 @@ const GROUP = {
 const aims = t => TOWERS[t.type].dmg && t.type !== "klinge";
 function runCommand(k) { if (group.length) { if (GROUP[k]) GROUP[k](); ui(true); } else if (myTower(sel)) COMMANDS[k].run(); }
 
-function setMode(m) { mode = m; drag = null; mark(m || !sel ? [] : [sel]); refreshPreview(); sendCursor(); cv.style.cursor = m ? "crosshair" : "default"; ui(true); }
+/* ---- Zauber und Abstimmung ---- */
+let casting = false;                   // sucht gerade ein Ziel für den Zauber
+const mySpell = () => joined && SPELLS[mine().spell] || null;
+function startCast() {                 // Taste C: Ziel wählen, noch einmal bricht ab. Goldregen wirkt sofort
+  const z = mySpell(); if (!z || S.over) return;
+  if (casting) return setMode(null);
+  if (S.wave < 1) return fail("Zaubern geht ab der ersten Welle.");
+  if (mine().cool > 0) return fail(`${z.name} ist erst in ${Math.ceil(mine().cool)} s wieder bereit.`);
+  if (!z.aim) return act({ c: "cast" });
+  setMode(null); casting = true; cv.style.cursor = "crosshair"; ui(true);
+}
+function castAt([x, y]) {
+  if (x < 0 || y < 0 || x >= W || y >= H) return fail("Dieses Ziel ist ungültig.");
+  setMode(null); act({ c: "cast", x, y });
+}
+$("cast").onclick = e => { startCast(); if (e.detail) e.currentTarget.blur(); };
+$("cast").onpointerenter = $("cast").onfocus = e => { const z = mySpell(); if (z && (e.type === "focus" ? $("cast").matches(":focus-visible") : e.pointerType === "mouse")) showTip(`<h2>${z.name} (C)</h2><p>${z.text}</p>${mine().spell === "meteor" ? `<p>Schaden jetzt: <b>${fmt(meteorDmg(Math.max(1, S.wave)))}</b></p>` : mine().spell === "gold" ? `<p>Jetzt: <b class="gold">${rainGold(Math.max(1, S.wave), S.players.length)} Gold</b> für jeden</p>` : ""}<p>Kostet nichts, danach ${SPELL_CD} Sekunden Pause.</p>`); };
+$("cast").onpointerleave = $("cast").onblur = () => showTip(null);
+let voteSig = "";
+function renderDock() {
+  const z = mySpell(), coopMap = joined && mapNo > 1; $("stage").classList.toggle("coop", coopMap); $("dock").hidden = !coopMap || S.over; if (!coopMap) { voteSig = ""; $("stage").classList.remove("voting"); return; }
+  const b = $("cast"), cool = Math.ceil(mine().cool); b.hidden = !z || mine().gone;
+  if (z) {
+    const state = casting ? "Ziel wählen" : S.wave < 1 ? "ab Welle 1" : cool ? `noch ${cool} s` : "bereit", text = `${z.name} (C)|${state}`;
+    if (b.dataset.text !== text) { b.dataset.text = text; const e = document.createElement("small"); e.textContent = state; e.className = state === "bereit" ? "good" : ""; b.replaceChildren(`${z.name} (C)`, e); }
+    b.classList.toggle("wait", S.wave < 1 || cool > 0); b.classList.toggle("on", casting);
+  }
+  const left = S.trials.map(t => { const n = sim.trialLeft(t); return `${TRIALS[t.k].name}|noch ${n} ${n === 1 ? "Welle" : "Wellen"}`; });
+  if ($("trials").dataset.text !== left.join()) { $("trials").dataset.text = left.join(); $("trials").replaceChildren(...left.map((v, i) => { const d = document.createElement("div"), e = document.createElement("small"), t = TRIALS[S.trials[i].k]; [d.textContent, e.textContent] = v.split("|"); d.title = `${t.bad}. ${t.good}.`; d.append(e); return d; })); }
+  // Abstimmung: nur bei Änderungen neu aufbauen, sonst gingen Klicks verloren
+  const v = S.vote, count = q => q.here && !q.gone; $("vote").hidden = !v; $("stage").classList.toggle("voting", !!v); const sig = v ? [v.wave, v.offer, me, ...S.players.map(q => count(q) ? q.vote : -1)].join("|") : "";
+  if (sig === voteSig) return;
+  voteSig = sig; if (!v) return;
+  const focus = document.activeElement && document.activeElement.dataset.vote;
+  $("voteTitle").textContent = `Prüfung für die Wellen ${v.wave + 1} bis ${v.wave + TRIAL_WAVES}? Es gilt, was beim Start von Welle ${v.wave + 1} vorn liegt.`;
+  $("vote").querySelector(".opts").replaceChildren(...[null, ...v.offer].map((k, i) => {
+    const o = document.createElement("button"), t = TRIALS[k], by = document.createElement("span"); o.type = "button"; o.dataset.vote = i; o.setAttribute("aria-pressed", mine().vote === i); o.classList.toggle("on", mine().vote === i); o.disabled = mine().gone;
+    o.append(t ? t.name : "Keine Prüfung"); for (const [text, cls] of t ? [[t.bad, "bad"], [t.good, "good"]] : [["Alles bleibt, wie es ist", ""]]) { const e = document.createElement("small"); e.textContent = text; e.className = cls; o.append(e); }
+    by.className = "by"; S.players.forEach((q, p) => { if (count(q) && q.vote === i) { const e = badge(p); e.title = nameOf(p); by.append(e); } }); o.append(by); return o;
+  }));
+  if (focus !== undefined) { const o = $("vote").querySelector(`[data-vote="${focus}"]`); if (o) o.focus(); }
+}
+$("vote").onclick = e => { const b = e.target.closest("[data-vote]"); if (!b) return; sound.play("ui"); act({ c: "vote", k: +b.dataset.vote }); if (e.detail) b.blur(); };
+
+function setMode(m) { mode = m; casting = false; drag = null; mark(m || !sel ? [] : [sel]); refreshPreview(); sendCursor(); cv.style.cursor = m ? "crosshair" : "default"; ui(true); }
 function refreshPreview() {
   preview = null;
   if (!mode || !hover) return;
@@ -1769,7 +1858,7 @@ function renderInfo() {
     const tw = mode ? { type: mode, lvl: 0, ang: -0.6, kick: 0 } : sel, d = formOf(tw);
     h = `<h2>${d.name}${d.wall ? "" : tw.spec !== undefined ? `: ${SPECS[tw.type][tw.spec].name}` : `, Stufe ${tw.lvl + 1}`}</h2>`;
     if (d.dmg) {
-      h += row("Schaden", `<b>${fmt(dmgOf(tw))}</b> ${ATTACK[d.atk]}${d.dot ? `, dazu ${fmt(d.dot * LEVEL_DMG[tw.lvl])} Gift/s` : ""}`) + row("Angriff alle", `${fmt(cdOf(tw))} s${tw.haste ? ` <span class="good">(Trommel +${Math.round(tw.haste * 100)}%)</span>` : ""}`) + row("Reichweite", fmt(rangeOf(tw)) + (d.air ? ", Boden und Luft" : ", nur Boden"));
+      h += row("Schaden", `<b>${fmt(dmgOf(tw))}</b> ${ATTACK[d.atk]}${d.dot ? `, dazu ${fmt(d.dot * LEVEL_DMG[tw.lvl])} Gift/s` : ""}`) + row("Angriff alle", `${fmt(cdOf(tw))} s${tw.haste ? ` <span class="good">(Trommel +${Math.round(tw.haste * 100)}%)</span>` : ""}${tw.rageT > 0 ? ` <span class="good">(Kampfrausch +${SPELLS.rausch.haste * 100}%)</span>` : ""}`) + row("Reichweite", fmt(rangeOf(tw)) + (d.air ? ", Boden und Luft" : ", nur Boden"));
       if (d.slow) h += row("Verlangsamt um", Math.round(d.slow[tw.lvl] * 100) + "%");
       if (!mode) h += row("Zielwahl", AIMS[tw.aim]) + row("Besiegt", tw.kills);
     } else if (d.aura) h += row("Angriffstempo naher Türme", `<b>+${Math.round(d.aura[tw.lvl] * 100)}%</b>`);
@@ -1777,11 +1866,11 @@ function renderInfo() {
     if (mode) h += `<p>${preview && preview.err ? `<span class="bad">${preview.err}</span>` : "Klicke auf ein freies Feld. Rechtsklick beendet das Bauen."}</p>`;
     else if (d.wall) h += `<p>${d.text}</p>`;
   } else {
-    const c = sel || Object.assign({ dir: 1, ph: 0, hit: 0 }, waveInfo(S.wave + 1 > LAST_WAVE && !S.endless ? LAST_WAVE : S.wave + 1));
+    const next = sim.wavesAt(S.wave + 1 > LAST_WAVE && !S.endless ? LAST_WAVE : S.wave + 1), c = sel || next.w;
     if (sel) h = `<h2>${c.name}</h2>` + row("Leben", `<b>${fmt(Math.max(0, c.hp))}</b> / ${fmt(c.max)}`) + row("Eigenschaften", traits(c).join(", ")) + row("Kopfgeld", c.gold + " Gold");
     else {
-      const escort = escortInfo(c.n), best = Object.keys(VERSUS).filter(a => a !== "chaos" && VERSUS[a][c.armor] > 1 && !(c.immune && a === "magie") && !(c.fly && a === "belag")).map(a => ATTACK[a]);
-      h = `<h2>${S.timer !== null ? "Als Nächstes" : "Danach"}: ${c.name}</h2>` + row("Eigenschaften", traits(c).join(", ")) + row("Leben je Gegner", fmt(Math.round(c.hp * DIFFS[S.diff].hp * S.hpMul))) + (mapNo > 1 ? row("Deine Portale", `${c.boss ? 1 : c.count}× ${c.name} und ${Math.max(1, Math.round(escort.count * SIDE))}× ${escort.name} <span class="k">(${traits(escort).join(", ")})</span>`) : "") +
+      const { escort, trial } = next, best = Object.keys(VERSUS).filter(a => a !== "chaos" && VERSUS[a][c.armor] > 1 && !(c.immune && a === "magie") && !(c.fly && a === "belag")).map(a => ATTACK[a]);
+      h = `<h2>${S.timer !== null ? "Als Nächstes" : "Danach"}: ${c.name}</h2>` + row("Eigenschaften", traits(c).join(", ")) + row("Leben je Gegner", fmt(c.hp)) + (trial ? row("Prüfung", `<b class="gold">${TRIALS[trial].name}</b> ${S.vote ? "liegt vorn" : ""} (${TRIALS[trial].bad})`) : "") + (mapNo > 1 ? row("Deine Portale", `${c.boss ? 1 : Math.round(c.count * c.many)}× ${c.name} und ${Math.max(1, Math.round(escort.count * SIDE * escort.many))}× ${escort.name} <span class="k">(${traits(escort).join(", ")})</span>`) : "") +
         row("Empfindlich gegen", best.length ? `<span class="good">${best.join(", ")}</span>` : c.armor === "held" ? "Normal und Chaos" : "Normal, Chaos") +
         `<p>${S.towers.length < 6 ? "Türme sind Mauern: Verlängere mit ihnen den gepunkteten Weg. Flieger ignorieren das Labyrinth." : "Klicke auf Türme oder Gegner, um ihre Werte zu sehen. Mit gedrückter Maustaste markierst du mehrere Türme, mit Doppelklick alle eigenen derselben Art."}</p>`;
     }
@@ -1793,7 +1882,7 @@ function ui() {
   if (group.length) { const left = group.filter(t => S.towers.includes(t)); if (left.length !== group.length) mark(left); }
   cv.style.touchAction = big() ? "none" : "";
   if (sel && (isTower(sel) ? !S.towers.includes(sel) : sel.dead)) sel = null;
-  renderPlayers();
+  renderPlayers(); renderDock();
   $("rGold").textContent = mine().gold; $("rWood").textContent = mine().wood; $("rLives").textContent = S.lives;
   $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${LAST_WAVE}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
@@ -1802,8 +1891,8 @@ function ui() {
   $("next").title = joined ? "Die Welle kommt früher, sobald die Mehrheit bereit ist" : "";
   const items = [];
   for (let n = S.wave + 1; n <= S.wave + 4 && (S.endless || n <= LAST_WAVE); n++) {
-    const w = waveInfo(n), li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
-    a.textContent = `${n}. ${w.name}`; b.textContent = w.boss ? (w.fly ? "Boss, Luft" : "Boss") : (w.fly ? "Luft, " : "") + ARMOR[w.armor]; li.append(a, b); items.push(li);
+    const { w, trial } = sim.wavesAt(n), li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
+    a.textContent = `${n}. ${w.name}`; b.textContent = w.boss ? (w.fly ? "Boss, Luft" : "Boss") : (w.fly ? "Luft, " : "") + ARMOR[w.armor]; if (trial) { a.className = "trial"; li.title = `Prüfung ${TRIALS[trial].name}: ${TRIALS[trial].bad}. ${TRIALS[trial].good}.`; } li.append(a, b); items.push(li);
   }
   $("waveList").replaceChildren(...items);
   const nb = $("next"), none = !items.length;
@@ -1849,9 +1938,9 @@ function mainMenu() {
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
 function start(diff) { quitNet(); S = sim.reset(diff); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
-function begin() { FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
+function begin() { FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; casting = false; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
 function finish(won) {
-  mode = null; sound.play(won ? "win" : "lose");
+  mode = null; casting = false; sound.play(won ? "win" : "lose");
   if (coop()) { return resultMenu(); }
   store.set("-save", null);
   const reached = won || S.wave < 1 ? S.wave : S.wave - 1, best = bests();
@@ -1887,7 +1976,7 @@ const net = createNet(sim, {
   link(ok) { $("link").hidden = ok; $("link").textContent = "Verbindung unterbrochen. Neuer Versuch …"; },
   bye(text) { stopCoop(); mainMenu(); say(text, "bad"); const p = document.createElement("p"); p.className = "bad"; p.textContent = text; $("sheet").querySelector("h1").after(p); },
 }, wsUrl);
-function stopCoop() { joined = started = false; S = sim.reset("normal"); syncMap(); mark([]); drag = mode = null; FX = []; DECALS = []; pending = []; cursors = []; pings = []; paused = false; speed = 1; cardSig = ""; $("link").hidden = true; if (!coop()) me = 0; }
+function stopCoop() { joined = started = false; S = sim.reset("normal"); syncMap(); mark([]); drag = mode = null; casting = false; FX = []; DECALS = []; pending = []; cursors = []; pings = []; paused = false; speed = 1; cardSig = ""; $("link").hidden = true; if (!coop()) me = 0; }
 let curT = 0;
 function sendCursor() {                 // höchstens zehnmal je Sekunde
   if (!joined || curT) return;
@@ -1898,7 +1987,7 @@ function sendPing() { if (joined && hover) net.send({ m: "ping", x: hover[0], y:
 function coopMenu(code = "") {
   if (!online) return openMenu(`<h1>Gemeinsam spielen</h1><p>Dafür muss das Spiel von einem Koop-Server geladen werden. Wie man ihn startet, steht in der README.</p><div class="row"><button type="button" data-act="main">Zurück</button></div>`);
   openMenu(`<h1>Gemeinsam spielen</h1>
-    <p>2 bis ${MAX_PLAYERS} Spieler verteidigen gemeinsam ein Tor, je nach Anzahl auf einer anderen großen Karte. Jeder hat ein eigenes Gebiet mit zwei Portalen und gemischten Wellen, rund ums Tor bauen alle gemeinsam. Voll ausgebaute Türme lassen sich spezialisieren. Gold und Holz könnt ihr euch schicken.</p>
+    <p>2 bis ${MAX_PLAYERS} Spieler verteidigen gemeinsam ein Tor, je nach Anzahl auf einer anderen großen Karte. Jeder hat ein eigenes Gebiet mit zwei Portalen und gemischten Wellen, rund ums Tor bauen alle gemeinsam. Voll ausgebaute Türme lassen sich spezialisieren, und jeder hat einen Zauber, der auf der ganzen Karte wirkt. Gold und Holz könnt ihr euch schicken.</p>
     <div class="row"><label>Dein Name<input id="iName" maxlength="16" autocomplete="nickname"></label><label>Raumcode zum Beitreten<input id="iCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></label></div>
     <p id="merr" class="bad" role="alert" style="margin:10px 0 0"></p>
     <div class="row"><button type="button" data-act="join">Raum beitreten</button><button type="button" data-act="create">Neuen Raum öffnen</button><button type="button" data-act="main">Zurück</button></div>`);
@@ -1919,6 +2008,7 @@ function crew(list, lobby = false) {                   // Namen kommen von ander
   list.replaceChildren(...net.room.players.map((p, i) => {
     const li = document.createElement("li"), nick = document.createElement("span"), at = here.indexOf(p); nick.className = "nick";
     nick.textContent = p.name + (i === me ? " (du)" : "") + (i === net.room.host ? ", Gastgeber" : "") + (p.here ? "" : ", getrennt"); li.append(badge(i), nick);
+    { const z = SPELLS[p.spell], e = document.createElement("span"); e.className = "spell"; e.textContent = z.short; e.title = `Zauber: ${z.name}`; e.style.color = z.col; li.append(e); }
     if (!lobby || here.length < 2 || at < 0) return li;
     if (!isHost()) { const o = document.createElement("small"); o.textContent = spotOf(at, here.length); o.style.marginLeft = "8px"; li.append(o); return li; }
     const pick = document.createElement("select"); pick.dataset.swap = i; pick.setAttribute("aria-label", `Platz von ${p.name}`);     // tauscht mit dem, der dort sitzt
@@ -1928,16 +2018,18 @@ function crew(list, lobby = false) {                   // Namen kommen von ander
 }
 const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // dann taugt der Einladungslink nicht für andere Rechner
 function lobbyMenu() {
+  const focus = document.activeElement && document.activeElement.id === "iSpell";      // die Lobby entsteht bei jeder Änderung neu
   const d = net.room, host = isHost(), n = d.players.filter(p => p.here).length;
   openMenu(`<h1>Lobby</h1><p>Raumcode: <span class="code">${esc(d.code)}</span></p>
     <div class="row" style="margin:0 0 12px"><label>Einladungslink<input id="iLink" readonly></label><button type="button" data-act="copy" style="flex:0 1 140px">Link kopieren</button></div>
     ${isLocal ? `<p id="local"><b class="gold">Der Link funktioniert nur auf diesem Computer.</b> Für andere Rechner öffne das Spiel über die Netzwerkadresse des Servers statt über ${location.hostname} und lade von dort ein.</p>` : ""}
     <ul class="crew" id="crew"></ul>
+    <div class="own"><label>Dein Zauber<select id="iSpell">${Object.entries(SPELLS).map(([k, z]) => `<option value="${k}"${k === d.players[me].spell ? " selected" : ""}>${z.name}</option>`).join("")}</select></label><span>${SPELLS[d.players[me].spell].text}</span></div>
     <p style="margin:0">Karte: <b class="gold">${MAPS[mapFor(n)].name}</b>${n > 1 ? "" : " (ab 2 Spielern gibt es eigene Karten)"}. Schwierigkeit: <b class="gold">${DIFFS[d.diff].name}</b>${host ? "" : ". Der Gastgeber wählt, verteilt die Positionen und startet."}</p>
     ${host ? `<div class="row">${Object.entries(DIFFS).map(([k, o]) => `<button type="button" data-rdiff="${k}" aria-pressed="${k === d.diff}" class="${k === d.diff ? "main" : ""}">${o.name}<small>${o.note.replace(/^\d+/, livesFor(k, n))}</small></button>`).join("")}</div>` : ""}
     <p id="merr" class="bad" role="alert" style="margin:10px 0 0"></p>
     <div class="row">${host ? `<button type="button" class="main" data-act="go">Partie starten<small>${n === 1 ? "Noch bist du allein" : `${n} Spieler`}</small></button>` : ""}<button type="button" data-act="leave">Raum verlassen</button></div>`, "lobby");
-  crew($("crew"), true); $("iLink").value = `${location.origin}${location.pathname}?raum=${d.code}`; $("iLink").onfocus = e => e.target.select();
+  crew($("crew"), true); $("iLink").value = `${location.origin}${location.pathname}?raum=${d.code}`; $("iLink").onfocus = e => e.target.select(); if (focus) $("iSpell").focus();
 }
 function pauseMenu() {
   openMenu(`<h1>Greiffenwald-TD</h1><p>Die Partie läuft weiter, solange ${isHost() ? "du sie nicht pausierst" : "der Gastgeber sie nicht pausiert"}.</p><p>Raumcode: <b class="gold">${esc(net.room.code)}</b></p><ul class="crew" id="crew"></ul>
@@ -1958,7 +2050,7 @@ const MENU = {
   copy: b => { const i = $("iLink"), ok = () => { b.textContent = "Kopiert ✓"; }; i.select(); if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(ok, () => {}); else if (document.execCommand("copy")) ok(); },
 };
 $("sheet").onkeydown = e => { if (e.key === "Enter" && e.target.matches("#iName, #iCode")) enter($("iCode").value.trim() ? "join" : "create"); };
-$("sheet").onchange = e => { if (e.target.dataset.swap) net.send({ m: "swap", p: +e.target.dataset.swap, to: +e.target.value }); };
+$("sheet").onchange = e => { if (e.target.id === "iSpell") return net.send({ m: "spell", spell: e.target.value }); if (e.target.dataset.swap) net.send({ m: "swap", p: +e.target.dataset.swap, to: +e.target.value }); };
 $("sheet").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   sound.play("ui");
@@ -2020,6 +2112,7 @@ function touchMove(e) {
 function touchEnd(e) { const f = touches.get(e.pointerId); touches.delete(e.pointerId); pinch = 0; if (!f.moved && !inMenu) press(e); }
 function press(e) {                      // Klick oder Antippen
   const { x, y, c } = cellAt(e); hover = c;
+  if (casting) return castAt(c);
   if (mode) { fail(placeTower(mode, c[0], c[1])); refreshPreview(); ui(true); return; }
   if (e.pointerType !== "touch") { drag = { x, y, x1: x, y1: y, on: false }; cv.setPointerCapture(e.pointerId); }
   mark([]);
@@ -2037,7 +2130,7 @@ $("mini").onpointerdown = $("mini").onpointermove = e => {
 };
 addEventListener("keyup", e => keysDown.delete(e.key)); addEventListener("blur", () => keysDown.clear());
 cv.ondblclick = e => {                   // alle eigenen Türme derselben Art markieren
-  if (inMenu || mode) return;
+  if (inMenu || mode || casting) return;
   const { c } = cellAt(e), t = c[0] >= 0 && c[1] >= 0 && c[0] < W && c[1] < H && S.grid[id(c[0], c[1])];
   if (myTower(t)) { mark(S.towers.filter(o => o.type === t.type && myTower(o))); ui(true); }
 };
@@ -2061,6 +2154,7 @@ addEventListener("keydown", e => {
   if (k === "P" || (k === " " && document.activeElement.tagName !== "BUTTON")) { e.preventDefault(); return togglePause(); }
   if (k === "G") return cycleSpeed();
   if (k === "X") return sendPing();
+  if (k === "C") return startCast();
   if (k === "N") { callNext(); return ui(true); }
   if (COMMANDS[k]) return runCommand(k);
   const type = TYPES.find(t => TOWERS[t].key === k);
