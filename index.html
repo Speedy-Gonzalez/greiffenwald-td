@@ -213,6 +213,7 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
   <button id="bSpeed" type="button">Tempo 1× (G)</button>
   <button id="bPause" type="button">Pause (P)</button>
   <button id="bSound" type="button">Ton an (M)</button>
+  <button id="bGfx" type="button">Grafik: Auto</button>
   <button id="bMenu" type="button">Menü</button>
 </header>
 
@@ -1237,18 +1238,29 @@ function request(set, i, spec, prio) {
   order(w[i] = { set, spec, prio, done: b => { delete w[i]; if (!set.dead) set[i] = b; }, fail: () => { delete w[i]; } });
 }
 function nearest(set, i, n) { if (set) for (let d = 1; d <= n; d++) { const b = set[(i + d) % n] || set[(i - d + n) % n]; if (b) return b; } return null; }
+let missing = false;                   // seit dem letzten Zurücksetzen fehlte ein Bild oder nur ein Ersatz war da
 let bakeUntil = 0, atOnce = false;     // atOnce: einmalig gemalte Knöpfe können nicht auf den Thread warten
 function pick(set, i, n, spec) {
   if (set[i]) return set[i];
   const b = nearest(set, i, n) || nearest(set.old, i, n);
-  if (painters.length && !atOnce) { request(set, i, spec, b ? 2 : 3); return b; }
+  if (painters.length && !atOnce) { missing = true; request(set, i, spec, b ? 2 : 3); return b; }
+  if (!atOnce && b && performance.now() >= bakeUntil) missing = true;
   return atOnce || !b || performance.now() < bakeUntil ? set[i] = bakeJob(spec) : b;
 }
+/* Kleinteile des Spielfelds (Ringe, Stufenpunkte, Schilder, vereinfachte Türme) als fertige Bilder in der aktuellen Größe.
+   box: links, oben, Breite, Höhe in Feldern um den Mittelpunkt */
+const arts = new Map();
+function art(key, box, paint) {
+  let c = arts.get(key); if (c) return c;
+  const s = view.s, w = Math.ceil(box[2] * s), h = Math.ceil(box[3] * s); c = newCanvas(w, h); c.at = [box[0], box[1], w / s, h / s];
+  const g = c.getContext("2d"); g.setTransform(s, 0, 0, s, -box[0] * s, -box[1] * s); paint(g); arts.set(key, c); return c;
+}
+const put = (c, x = 0, y = 0) => ctx.drawImage(c, x + c.at[0], y + c.at[1], c.at[2], c.at[3]);
 const sprites = new Map(), creepSets = new Map(); let stale = new Map(), staleT = 0;
 function drop(set) { set.dead = true; set.length = 0; }
 // Neue Fenstergröße: alte Bilder dienen gestreckt als Ersatz, bis die neuen fertig sind
 function forgetSizes() {
-  clearTimeout(staleT); for (const set of stale.values()) drop(set); stale = new Map();
+  arts.clear(); clearTimeout(staleT); for (const set of stale.values()) drop(set); stale = new Map();
   for (const all of [sprites, creepSets]) for (const [k, set] of all) { set.old = null; if (!set.field) continue; all.delete(k); set.dead = true; if (nearest(set, 0, set.length)) stale.set(k.slice(0, k.lastIndexOf("|")), set); }
   staleT = setTimeout(() => { for (const all of [sprites, creepSets]) for (const set of all.values()) set.old = null; for (const set of stale.values()) drop(set); stale = new Map(); }, 5000);
 }
@@ -1451,9 +1463,37 @@ function drawZones() {                   // Umrisse der Baugebiete, Name am Port
   LANES.forEach(({ points: [[x, y]], owner: k }) => { const name = numbered(k), w = ctx.measureText(name).width / 2, X = Math.max(w - 0.4, Math.min(W - 0.6 - w, x)); ctx.strokeText(name, X, y + 0.95); ctx.fillStyle = PCOL[k]; ctx.fillText(name, X, y + 0.95); });
 }
 // Spielernummer als kleines Schild, wo die Farbe allein nicht reicht
-function plate(k, x, y) { ctx.save(); ell(ctx, x, y, 0.17, 0.17, "#0b0f12"); ell(ctx, x, y, 0.14, 0.14, PCOL[k]); ctx.fillStyle = "#0b0f12"; ctx.font = "700 0.23px 'Alegreya Sans', sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(k + 1, x, y + 0.015); ctx.restore(); }
+function plate(k, x, y) {
+  put(art(`schild${k}`, [-0.2, -0.2, 0.4, 0.4], g => { ell(g, 0, 0, 0.17, 0.17, "#0b0f12"); ell(g, 0, 0, 0.14, 0.14, PCOL[k]); g.fillStyle = "#0b0f12"; g.font = "700 0.23px 'Alegreya Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(k + 1, 0, 0.015); }), x, y);
+}
+const RING_BOX = [-0.6, -0.06, 1.2, 0.66], RING_STEPS = 8;
+function ring(g, a, b, y, col, w) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.ellipse(0, y, a, b, 0, 0, TAU); g.stroke(); }
+function levelRing(g, lvl, shift) { g.setLineDash([0.12, 0.08]); g.lineDashOffset = -shift; ring(g, 0.54, 0.27, 0.25, METAL[lvl], 0.035); g.setLineDash([]); }
+const ownerRing = (g, col) => ring(g, 0.49, 0.22, 0.27, col, 0.06);
+function levelDots(g, lvl) { for (let i = 0; i < lvl; i++) orb(g, -0.08 * (lvl - 1) + i * 0.16, 0.41, 0.055, 0.055, "#f4c542"); }
+function specMark(g, spec) { glow(g, 0, 0.36, 0.4, SPEC_COL[spec], 0.7, 0.22); crystal(g, 0.36, 0.36, 0.05, 0.2, SPEC_COL[spec], 0.1); }
+const ownerCol = o => o.owner < 0 ? SHARED : PCOL[o.owner];
+// Vereinfachter Turm: zwei fertige Bilder ohne Bewegung, nur Bogen und Kanone drehen sich in 24 Stellungen mit
+function leanTower(o) {
+  const { type, lvl, spec } = o, col = joined ? ownerCol(o) : "", n = 24, i = type === "pfeil" || type === "kanone" ? ((Math.round(o.ang / TAU * n) % n) + n) % n : 0, key = `turm${type}${lvl}|${i}|${spec ?? ""}`;
+  if (lvl > 1 || col) put(art(`boden${lvl}|${col}`, [-0.8, -0.25, 1.6, 0.9], g => {
+    if (lvl > 1) { g.globalAlpha = 0.55; levelRing(g, lvl, 0); g.globalAlpha = 1; if (lvl > 2) glow(g, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
+    if (col) ownerRing(g, col);
+  }), o.x, o.y);
+  const paint = g => { drawTower(g, type, lvl, i / n * TAU, 0, 0); levelDots(g, lvl); if (spec !== undefined) specMark(g, spec); };
+  if (!arts.has(key)) {                  // erst zusammensetzen, wenn alle Teile in der richtigen Größe fertig sind
+    missing = false; ctx.save(); ctx.translate(o.x, o.y); paint(ctx); ctx.restore(); if (missing) return;
+  }
+  put(art(key, [-1, -1.5, 2, 2.2], paint), o.x, o.y);
+}
 let vignette = null;
+/* coarse: herausgezoomt, Kleinteile wären nur wenige Bildpunkte groß. simple: „Einfache Grafik“, auch aus der Nähe. lean: eins von beiden */
+const COARSE = 20;                     // Bildpunkte je Feld, ohne die Pixeldichte des Bildschirms
+const GFX = { auto: ["Auto", "Wechselt zur einfachen Grafik, wenn das Spiel dauerhaft ruckelt"], einfach: ["Einfach", "Ohne Wetter, Rauch, Tageslicht und Turmbewegungen"], voll: ["Voll", "Immer alle Effekte"] };
+let gfx = Object.hasOwn(GFX, store.get("-grafik")) ? store.get("-grafik") : "auto", simple = gfx === "einfach";      // gfx: Wahl des Spielers, simple: gilt gerade
+function cycleGfx() { const k = Object.keys(GFX); gfx = k[(k.indexOf(gfx) + 1) % k.length]; simple = gfx === "einfach"; slow = 0; store.set("-grafik", gfx); ui(true); }
 function draw(now) {
+  const coarse = view.s / view.dpr < COARSE, lean = coarse || simple;
   const { s, ox, oy } = view, t = still ? 0 : now / 1000, dt = Math.min(0.1, (now - lastDraw) / 1000), world = () => ctx.setTransform(s, 0, 0, s, ox, oy); lastDraw = now; bakeUntil = performance.now() + 7;
   const goal = skyColor(dayPhase()); sky = sky ? sky.map((v, i) => v + (goal[i] - v) * Math.min(1, dt * 0.5)) : goal;
   shake = Math.max(0, shake - dt * 1.6); wound = Math.max(0, wound - dt * 1.4);
@@ -1461,7 +1501,7 @@ function draw(now) {
   else {                                 // neue Größe, Gelände noch in Arbeit: altes passend zum Spielfeld einsetzen
     box(ctx, 0, 0, view.w, view.h, "#142011"); const k = s / ground0.s; ctx.drawImage(terrain, ox - ground0.ox * k, oy - ground0.oy * k, ground0.w * k, ground0.h * k);
   } world(); if (shake && !still) ctx.translate(Math.sin(now * 0.07) * shake * 0.1, Math.cos(now * 0.09) * shake * 0.08);
-  drawRiver(t);
+  if (!lean) drawRiver(t);
   for (const d of DECALS) { ctx.globalAlpha = Math.min(1, (d.life - d.t) / 2) * 0.6; if (d.burn) { shadow(ctx, d.x, d.y, d.r, d.r * 0.7, 1); } else for (let i = 0; i < 5; i++) ell(ctx, d.x + Math.cos(i * 2.4 + d.r * 50) * d.r * 0.7, d.y + 0.12 + Math.sin(i * 2.4) * d.r * 0.4, d.r * (0.55 - i * 0.07), d.r * (0.32 - i * 0.04), d.col); } ctx.globalAlpha = 1;
   for (let i = 1; i <= RUNES.length; i++) { const [x, y] = RUNES[i - 1], p = 0.6 + Math.sin(t * 2 + i) * 0.25; glow(ctx, x, y, 0.95, "#ffb52e", p * 0.3, 0.75); ell(ctx, x, y, 0.43, 0.34, "#141a18cc"); ctx.strokeStyle = `rgba(255,214,110,${p})`; ctx.lineWidth = 0.03; ctx.setLineDash([0.16, 0.09]); ctx.lineDashOffset = t * 0.12; ctx.beginPath(); ctx.ellipse(x, y, 0.36, 0.28, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#ffe08a"; ctx.font = "700 0.52px Almendra, serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(NUMERAL[RUNE_NO[i - 1]], x, y + 0.03); ctx.textBaseline = "alphabetic"; }
   for (const p of PORTALS) drawPortal(ctx, t, p); if (mapNo === 1) drawGate(ctx, t); for (const [x, y] of LANTERNS) torch(ctx, x, y, t);
@@ -1469,7 +1509,7 @@ function draw(now) {
     const paths = mode && preview && preview.paths ? preview.paths : curPaths();
     for (const k of paths.map((_, i) => i).sort((a, b) => (LANES[a].owner === me) - (LANES[b].owner === me))) {      // eigene Bahn zuletzt, also obenauf
       const own = LANES[k].owner === me;
-      for (const [c, w] of [["#00000066", 0.13], [own ? mode || mapNo > 1 ? "#ffe9a0" : "#ffe9a099" : PCOL[LANES[k].owner] + "cc", 0.07]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash([0.05, 0.3]); ctx.lineDashOffset = -t * 0.8; ctx.lineCap = "round"; ctx.beginPath(); paths[k].forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke(); }
+      for (const [c, w] of [...(lean ? [] : [["#00000066", 0.13]]), [own ? mode || mapNo > 1 ? "#ffe9a0" : "#ffe9a099" : PCOL[LANES[k].owner] + "cc", 0.07]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash([0.05, 0.3]); ctx.lineDashOffset = -t * 0.8; ctx.lineCap = "round"; ctx.beginPath(); paths[k].forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke(); }
     } ctx.setLineDash([]);
   }
   if (mapNo > 1) drawZones();
@@ -1482,20 +1522,21 @@ function draw(now) {
   const [vx0, vy0, vx1, vy1] = seen(2.5), inView = o => o.x > vx0 && o.x < vx1 && o.y > vy0 && o.y < vy1;
   const things = [...(mapNo > 1 ? [{ o: { x: 0, y: 0 }, y: GATE[1], k: 3 }] : []), ...ROCKS.filter(inView).map(o => ({ o, y: o.y, k: 2 })), ...S.towers.filter(inView).map(o => ({ o, y: o.y, k: 0 })), ...S.creeps.filter(inView).map(o => ({ o, y: o.y + (o.fly ? 500 : 0), k: 1 }))].sort((p, q) => p.y - q.y);
   for (const { o, k } of things) {
+    if (!k && lean) { leanTower(o); if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, o.x - 0.36, o.y + 0.3); continue; }
     ctx.save(); ctx.translate(o.x, o.y);
     if (k === 2) { const [name, box] = ROCK_ART[o.c]; if (o.c === "t") ctx.translate(0, 0.25); part(ctx, name, o.c === "t" ? MAPS[mapNo].theme : 0, box, o.v, 3); }
     else if (k === 3) drawGate(ctx, t);
     else if (!k) {
       const a = Math.min(1, (now - (o.born || -1e9)) / 380), b = 1 + 1.9 * (a - 1) ** 3 + 0.9 * (a - 1) ** 2;
-      if (o.lvl > 1) { ctx.strokeStyle = METAL[o.lvl]; ctx.globalAlpha = 0.55 + Math.sin(t * 2.5 + o.x) * 0.2; ctx.lineWidth = 0.035; ctx.setLineDash([0.12, 0.08]); ctx.lineDashOffset = -t * 0.25; ctx.beginPath(); ctx.ellipse(0, 0.25, 0.54, 0.27, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; if (o.lvl > 2) glow(ctx, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
+      if (o.lvl > 1) { const i = Math.floor(t * 1.25 * RING_STEPS) % RING_STEPS; ctx.globalAlpha = 0.55 + Math.sin(t * 2.5 + o.x) * 0.2; put(art(`stufe${o.lvl}|${i}`, RING_BOX, g => levelRing(g, o.lvl, i / RING_STEPS * 0.2))); ctx.globalAlpha = 1; if (o.lvl > 2) glow(ctx, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
       if (a < 1) { ctx.translate(0, 0.4); ctx.scale(2 - b, Math.max(0.05, b)); ctx.translate(0, -0.4); }
-      if (joined) { ctx.strokeStyle = o.owner < 0 ? SHARED : PCOL[o.owner]; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.ellipse(0, 0.27, 0.49, 0.22, 0, 0, TAU); ctx.stroke(); }
-      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); for (let i = 0; i < o.lvl; i++) orb(ctx, -0.08 * (o.lvl - 1) + i * 0.16, 0.41, 0.055, 0.055, "#f4c542"); if (o.spec !== undefined) { glow(ctx, 0, 0.36, 0.4, SPEC_COL[o.spec], 0.7, 0.22); crystal(ctx, 0.36, 0.36, 0.05, 0.2, SPEC_COL[o.spec], 0.1); } if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25);
+      if (joined) { const col = ownerCol(o); put(art(`besitzer${col}`, RING_BOX, g => ownerRing(g, col))); }
+      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); if (o.lvl) put(art(`punkte${o.lvl}`, RING_BOX, g => levelDots(g, o.lvl))); if (o.spec !== undefined) specMark(ctx, o.spec); if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25);
       if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, -0.36, 0.3); }      // außerhalb des eigenen Gebiets steht dabei, wem er gehört
     else {
       const z = creepZoom(o), grow = Math.min(1, 0.15 + (S.time - (o.born ?? -9)) * 2.2); o.face = (o.face ?? o.dir) + (o.dir - (o.face ?? o.dir)) * Math.min(1, dt * 12); ctx.save(); ctx.scale(z * grow, z * grow); if (grow < 1) glow(ctx, 0, -0.15, 0.6, "#a85cff", 1 - grow); drawCreep(ctx, o, t); ctx.restore();
-      if (o.slowT > 0) { glow(ctx, 0, 0.12, 0.45 * z, "#5cc4ff", 0.7, 0.25 * z); for (const x of [-0.17, 0.02, 0.19]) crystal(ctx, x * z, 0.2 * z, 0.035, 0.15, "#8fdcff", x * 0.2); }
-      if (o.dotT > 0) for (let i = 0; i < 3; i++) { const p = (t * 0.9 + i / 3) % 1; glow(ctx, Math.sin(i * 2.4 + t) * 0.15 * z, (-0.15 - p * 0.5) * z, 0.13, "#8bd42e", (1 - p) * 0.9); }
+      if (o.slowT > 0) { glow(ctx, 0, 0.12, 0.45 * z, "#5cc4ff", 0.7, 0.25 * z); if (!lean) for (const x of [-0.17, 0.02, 0.19]) crystal(ctx, x * z, 0.2 * z, 0.035, 0.15, "#8fdcff", x * 0.2); }
+      if (o.dotT > 0) if (lean) glow(ctx, 0, -0.3 * z, 0.3 * z, "#8bd42e", 0.7); else for (let i = 0; i < 3; i++) { const p = (t * 0.9 + i / 3) % 1; glow(ctx, Math.sin(i * 2.4 + t) * 0.15 * z, (-0.15 - p * 0.5) * z, 0.13, "#8bd42e", (1 - p) * 0.9); }
     }
     ctx.restore();
   }
@@ -1503,11 +1544,11 @@ function draw(now) {
     ctx.save(); ctx.translate(p.x, p.y); if (p.type === "kanone") shadow(ctx, 0, 0.35, 0.14, 0.07, 0.6); ctx.rotate(p.ang || 0);
     if (p.type === "pfeil") { line(ctx, "#ffffff33", 0.05, -0.6, 0, -0.1, 0); line(ctx, "#c9a56a", 0.035, -0.22, 0, 0.18, 0); poly(ctx, "#f4f8fa", 0.14, -0.06, 0.3, 0, 0.14, 0.06); poly(ctx, "#c23b2e", -0.26, -0.06, -0.14, 0, -0.26, 0.06); }
     else if (p.type === "kanone") { glow(ctx, -0.14, 0, 0.3, "#ff8a2b", 0.6); orb(ctx, 0, 0, 0.12, 0.12, "#3b4043"); }
-    else { for (let i = 4; i > 0; i--) glow(ctx, -i * 0.13, Math.sin(t * 20 + i) * 0.02, 0.24 - i * 0.035, p.d.col, 0.6 - i * 0.1); glow(ctx, 0, 0, 0.36, p.d.col, 1); if (p.type === "frost") poly(ctx, "#eaf9ff", -0.14, 0, 0, -0.07, 0.2, 0, 0, 0.07); else orb(ctx, 0, 0, 0.09, 0.09, p.d.col); }
+    else { if (!lean) for (let i = 4; i > 0; i--) glow(ctx, -i * 0.13, Math.sin(t * 20 + i) * 0.02, 0.24 - i * 0.035, p.d.col, 0.6 - i * 0.1); glow(ctx, 0, 0, 0.36, p.d.col, 1); if (p.type === "frost") poly(ctx, "#eaf9ff", -0.14, 0, 0, -0.07, 0.2, 0, 0, 0.07); else orb(ctx, 0, 0, 0.09, 0.09, p.d.col); }
     ctx.restore();
   }
   for (const f of FX) {
-    const q = 1 - f.t / f.life; ctx.globalAlpha = q; if (f.k === "text") continue;
+    const q = 1 - f.t / f.life; ctx.globalAlpha = q; if (f.k === "text" || lean && (f.k === "bit" || f.k === "smoke")) continue;
     if (f.k === "corpse") { const c = f.c, z = creepZoom(c); ctx.save(); ctx.translate(c.x, c.y + (c.fly ? (1 - q) * 0.5 : 0.05)); ctx.scale(z, z); ctx.translate(0, 0.18); ctx.rotate(-(c.dir || 1) * Math.min(1, (1 - q) * 2.2) * 1.45); ctx.translate(0, -0.18); drawCreep(ctx, c, 0); ctx.restore(); continue; }
     if (f.k === "bit") { if (f.lit) glow(ctx, f.x, f.y, f.r * 2.6, f.col, 1); ell(ctx, f.x, f.y, f.r * q, f.r * q, f.col); }
     else if (f.k === "smoke") { ctx.globalAlpha = q * 0.5; const r = f.r * (1.7 - q); ell(ctx, f.x, f.y, r, r * 0.85, f.col); ell(ctx, f.x - r * 0.25, f.y - r * 0.25, r * 0.55, r * 0.5, "#ffffff22"); }
@@ -1523,19 +1564,21 @@ function draw(now) {
     }
   }
   ctx.globalAlpha = 1;
-  lighting(t); atmosphere(t);
+  if (!simple) { lighting(t); atmosphere(t); }
   // Atmosphäre: Wolkenschatten, Glühwürmchen, Lichteinfall
-  for (let i = 0; i < 3; i++) { const x = ((t * 0.35 + i * 14) % (W + 18)) - 9; shadow(ctx, x, 3 + i * 4 + Math.sin(i * 5) * 2, 5, 2.6, 0.3); }
-  for (const [x, y, p, r] of FLIES) if (x > vx0 && x < vx1 && y > vy0 && y < vy1) glow(ctx, x + Math.sin(t * 0.4 * r + p) * 1.2, y + Math.cos(t * 0.5 * r + p) * 0.8, 0.13, "#ffe27a", 0.45 + Math.sin(t * 2 * r + p * 3) * 0.45);
+  if (!simple) for (let i = 0; i < 3; i++) { const x = ((t * 0.35 + i * 14) % (W + 18)) - 9; shadow(ctx, x, 3 + i * 4 + Math.sin(i * 5) * 2, 5, 2.6, 0.3); }
+  if (!lean) for (const [x, y, p, r] of FLIES) if (x > vx0 && x < vx1 && y > vy0 && y < vy1) glow(ctx, x + Math.sin(t * 0.4 * r + p) * 1.2, y + Math.cos(t * 0.5 * r + p) * 0.8, 0.13, "#ffe27a", 0.45 + Math.sin(t * 2 * r + p * 3) * 0.45);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (!simple) {
   if (!vignette || vignette.key !== sizeKey) { const a = ctx.createRadialGradient(view.w * 0.45, view.h * 0.42, view.h * 0.45, view.w / 2, view.h / 2, Math.hypot(view.w, view.h) * 0.56); a.addColorStop(0, "#08100000"); a.addColorStop(1, "#050a08b8"); vignette = { key: sizeKey, a, b: lin(ctx, 0, 0, view.w * 0.75, view.h, "#ffdc9630", "#ffdc960a", "#1b3a6018") }; }
   ctx.fillStyle = vignette.b; ctx.fillRect(0, 0, view.w, view.h); ctx.fillStyle = vignette.a; ctx.fillRect(0, 0, view.w, view.h);
+  }
   if (wound > 0) { const a = ctx.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.35, view.w / 2, view.h / 2, view.w * 0.6); a.addColorStop(0, "#c0180000"); a.addColorStop(1, `rgba(200,24,0,${wound * 0.55})`); ctx.fillStyle = a; ctx.fillRect(0, 0, view.w, view.h); } world();
   for (const o of S.creeps) {
     if (!inView(o)) continue;
     const z = creepZoom(o); ctx.save(); ctx.translate(o.x, o.y);
       const top = -(o.fly ? 1.0 : o.name.includes("reiter") ? 0.88 : o.name === "Der Greiffenkönig" ? 0.86 : 0.72) * z, wd = o.boss ? 1.3 : 0.58, f = Math.max(0, o.hp / o.max), hc = f > 0.6 ? "#4fd136" : f > 0.3 ? "#e8c832" : "#e0452f";
-      box(ctx, -wd / 2 - 0.03, top - 0.03, wd + 0.06, 0.14, "#0b0b0b"); box(ctx, -wd / 2, top, wd, 0.08, "#33201c"); box(ctx, -wd / 2, top, wd * f, 0.08, lin(ctx, 0, top, 0, top + 0.08, tint(hc, 0.4), hc, tint(hc, -0.35)));
+      box(ctx, -wd / 2 - 0.03, top - 0.03, wd + 0.06, 0.14, "#0b0b0b"); box(ctx, -wd / 2, top, wd, 0.08, "#33201c"); box(ctx, -wd / 2, top, wd * f, 0.08, lean ? hc : lin(ctx, 0, top, 0, top + 0.08, tint(hc, 0.4), hc, tint(hc, -0.35)));
     ctx.restore();
   }
   for (const f of FX) if (f.k === "text") { ctx.globalAlpha = 1 - f.t / f.life; ctx.font = "700 0.44px 'Alegreya Sans', sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 0.09; ctx.lineJoin = "round"; ctx.strokeStyle = "#1a1002"; ctx.strokeText(f.text, f.x, f.y - f.t * 0.7); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y - f.t * 0.7); } ctx.globalAlpha = 1;
@@ -1754,6 +1797,7 @@ function ui() {
   $("rGold").textContent = mine().gold; $("rWood").textContent = mine().wood; $("rLives").textContent = S.lives;
   $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${LAST_WAVE}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
+  $("bGfx").textContent = `Grafik: ${GFX[gfx][0]}${gfx === "auto" && simple ? " (einfach)" : ""}`; $("bGfx").title = GFX[gfx][1];
   $("bPause").disabled = joined && !isHost(); $("bPause").title = $("bPause").disabled ? "Pausieren und fortsetzen kann nur der Gastgeber" : "";
   $("next").title = joined ? "Die Welle kommt früher, sobald die Mehrheit bereit ist" : "";
   const items = [];
@@ -1999,7 +2043,7 @@ cv.ondblclick = e => {                   // alle eigenen Türme derselben Art ma
 };
 const togglePause = () => { if (coop()) return net.send({ m: "pause", v: !paused }); paused = !paused; ui(true); }, cycleSpeed = () => { if (coop()) return net.send({ m: "speed", v: speed % 3 + 1 }); speed = speed % 3 + 1; ui(true); };
 const toggleSound = () => { if (woke && !muted) { woke = false; return ui(true); } muted = !muted; sound.mute(muted); store.set("-mute", muted); ui(true); };
-$("bPause").onclick = togglePause; $("bSpeed").onclick = cycleSpeed; $("bSound").onclick = $("mSound").onclick = toggleSound;
+$("bPause").onclick = togglePause; $("bSpeed").onclick = cycleSpeed; $("bSound").onclick = $("mSound").onclick = toggleSound; $("bGfx").onclick = cycleGfx;
 $("bMenu").onclick = () => { if (!inMenu) { if (coop()) pauseMenu(); else mainMenu(); } };
 $("next").onclick = () => { callNext(); ui(true); };
 for (const b of document.querySelectorAll("#top button, #next")) b.addEventListener("click", e => { sound.play("ui"); if (e.detail) b.blur(); });
@@ -2026,12 +2070,14 @@ addEventListener("keydown", e => {
 /* ============================ Schleife ============================ */
 let last = 0, acc = 0, lastUi = 0;
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const gap = (now - last) / 1000, dt = Math.min(0.1, gap); last = now;
   if (joined) net.advance(dt, speed);          // im Koop gibt der Server den Takt vor
   else if (!paused && !inMenu) { acc += dt * speed; while (acc >= 1 / 60) { sim.step(); acc -= 1 / 60; if (S.over) { acc = 0; break; } } }
-  // Dauerhaft unter etwa 35 Bildern pro Sekunde: Auflösung stufenweise senken
-  slow = dt > 0.028 && dt < 0.1 ? slow + dt : Math.max(0, slow - dt * 2);
+  // Dauerhaft unter etwa 35 Bildern pro Sekunde: erst die Auflösung stufenweise senken, dann einfache Grafik. Lange Lücken sind ein verdecktes Fenster
+  slow = gap > 0.028 && gap < 0.5 ? slow + dt : Math.max(0, slow - dt * 2);
   if (slow > 2 && view.dpr > 1) { maxDpr = Math.max(1, view.dpr - 0.5); slow = 0; resize(); }
+  else if (slow > 2 && (inMenu || painters.some(w => w.jobs.length))) slow = 0;       // solange Bilder berechnet werden, ruckelt es nur vorübergehend
+  else if (slow > 2 && gfx === "auto" && !simple) { simple = true; slow = 0; say("Das Spiel ruckelt, deshalb ist jetzt die einfache Grafik an. Ändern: Knopf „Grafik“ oben."); }
   scrollKeys(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
   if (now - lastUi > 120) { lastUi = now; if (mode) refreshPreview(); ui(); }
   requestAnimationFrame(frame);
