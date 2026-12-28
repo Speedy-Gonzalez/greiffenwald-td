@@ -93,6 +93,23 @@ Nach Änderungen an Spieldateien den Server neu starten.
 - Jeder hat eine Farbe und eine Nummer. Den Platz auf der Karte wählt der Gastgeber in der Lobby in der Liste hinter dem Namen, dabei tauschen zwei Spieler.
 - Kopfgeld bekommt, wessen Turm den Gegner erledigt. Das Holz eines Bosses (3 statt 2) bekommt der Spieler, dessen Welle es ist. Wellenbonus und Zinsen bekommt jeder. Startgold und Kopfgeld sind um die Hälfte höher als allein.
 - **Spezialisierung:** Ein Turm der höchsten Stufe bekommt für Gold und 1 Holz eine von zwei Spezialisierungen (Tasten 1 und 2), endgültig. Das gibt es nur im Koop.
+- **Zauber:** Jeder wählt in der Lobby einen Zauber und wirkt ihn mit C überall auf der Karte, auch in fremden Gebieten (Escape bricht die Zielwahl ab). Er kostet nichts, geht ab der ersten Welle und ist nach 90 Sekunden Spielzeit wieder bereit. Mehrere dürfen denselben nehmen.
+
+| Zauber | Wirkung |
+|---|---|
+| Frostschlag | verlangsamt alle Gegner im Umkreis 6 Sekunden lang um 60%, Bosse um 30% |
+| Meteor | hoher Schaden im Umkreis, Boden und Luft; das Kopfgeld bekommt, wessen Welle es ist |
+| Kampfrausch | alle Türme im Umkreis greifen 10 Sekunden lang um 60% schneller an |
+| Goldregen | etwas Gold für jeden Spieler |
+
+- **Prüfungen:** Zu den Bosswellen 5, 10, 15, 20 und 25 stimmt das Team ab, ob die nächsten vier Wellen schwerer werden. Zur Wahl stehen „Keine Prüfung“ und zwei zufällig gezogene Prüfungen. Die Stimme lässt sich ändern, bis die nächste Welle startet. Bei Gleichstand oder ohne Stimmen gibt es keine Prüfung, Getrennte zählen nicht. Holz gibt es erst, wenn alle vier Wellen überstanden sind.
+
+| Prüfung | Nachteil | Belohnung |
+|---|---|---|
+| Eilmarsch | Gegner 15% schneller | 1 Holz für jeden |
+| Dickes Fell | Gegner mit 25% mehr Leben | 30% mehr Kopfgeld |
+| Große Horde | 30% mehr Gegner mit je 5% weniger Leben | Kopfgeld auch für die zusätzlichen Gegner |
+
 - **Karte bewegen:** Pfeiltasten, mit rechter oder mittlerer Maustaste ziehen oder in die Übersichtskarte klicken. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
 - Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel. Ab 5 Spielern erscheinen sie nach einem Klick auf den Namen.
 - Aufwerten und verkaufen kann nur der Besitzer.
@@ -102,11 +119,11 @@ Nach Änderungen an Spieldateien den Server neu starten.
 - Wer die Verbindung verliert, kann 2 Minuten lang zurückkehren. Danach gehen Gold, Türme und Baugebiet an die anderen, und die Wellen dieser Bahn sind nur noch halb so groß.
 
 ## Karten
-Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SOLO_POINTS`). Darstellung und Server richten sich danach, die Regeln für Änderungen stehen dort im Kommentar. Farben je Karte: `THEMES` in `index.html`. Gegnerstärke: `hp`, Gold: `gold`, Größe der Begleitwellen: `SIDE`, ihre Gegner: `ESCORTS`. Von den Koop-Karten steht nur die linke Hälfte oder das Viertel oben links da, `mirror()` spiegelt den Rest. Welche Karte zu wie vielen Spielern gehört, entscheidet `mapFor()`, die Zahl der Leben `livesFor()`.
+Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SOLO_POINTS`). Darstellung und Server richten sich danach, die Regeln für Änderungen stehen dort im Kommentar. Farben je Karte: `THEMES` in `index.html`. Gegnerstärke: `hp`, Gold: `gold`, Größe der Begleitwellen: `SIDE`, ihre Gegner: `ESCORTS`. Von den Koop-Karten steht nur die linke Hälfte oder das Viertel oben links da, `mirror()` spiegelt den Rest. Zauber: `SPELLS` und `SPELL_CD`, Prüfungen: `TRIALS`. Welche Karte zu wie vielen Spielern gehört, entscheidet `mapFor()`, die Zahl der Leben `livesFor()`.
 Nach Änderungen `SIM_VERSION` erhöhen, bei der Einzelkarte auch `MAP_VERSION`; ältere Spielstände bekommen ihre Türme dann erstattet.
 
 ## Balancing messen
-`npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.
+`npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Im Koop zaubern die Bots und lehnen Prüfungen ab. `--zauber ohne,gemischt,meteor` und `--pruefung nie,eile,fell,horde` spielen dieselben Partien mit verschiedenen Einstellungen und stellen sie gegenüber. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.
 Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich vor und nach einer Änderung, nicht die Siegquote für sich.
 
 ## Aufbau

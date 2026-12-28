@@ -2,7 +2,7 @@
 /* Koop-Server: liefert die Spieldateien aus und führt je Raum die verbindliche Simulation. */
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { WebSocketServer } = require("ws");
-const { SIM_VERSION, TOWERS, DIFFS, AIMS, MAX_PLAYERS, MAX_XY, createSim } = require("./sim.js");
+const { SIM_VERSION, TOWERS, DIFFS, AIMS, SPELLS, FIRST_SPELL, MAX_PLAYERS, MAX_XY, createSim } = require("./sim.js");
 
 // Nur diese Dateien sind von außen erreichbar
 const FILES = { "/": "index.html", "/index.html": "index.html", "/sim.js": "sim.js", "/net.js": "net.js", "/sound.js": "sound.js", "/fonts/fonts.css": "fonts/fonts.css" };
@@ -41,7 +41,7 @@ function startServer(opts = {}) {
   const hostOf = room => { const k = room.players.indexOf(room.lead), ok = p => p.ws && !p.gone; return k >= 0 && ok(room.lead) ? k : room.players.findIndex(ok); };
   function sendRoom(room) {
     const msg = { m: "room", code: room.code, host: hostOf(room), diff: room.diff, started: room.started, paused: room.paused, speed: room.speed,
-      players: room.players.map(p => ({ name: p.name, here: !!p.ws, gone: p.gone })) };
+      players: room.players.map(p => ({ name: p.name, here: !!p.ws, gone: p.gone, spell: p.spell })) };
     room.players.forEach((p, i) => send(p.ws, { ...msg, you: i, token: p.token }));
   }
   // Aufgelaufene Aktionen verteilen, danach dürfen Clients bis zum aktuellen Takt rechnen
@@ -61,7 +61,7 @@ function startServer(opts = {}) {
   /* ---------- Räume ---------- */
   function newCode() { let c; do c = Array.from({ length: 5 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join(""); while (rooms.has(c)); return c; }
   function seat(room, ws, name) {
-    const p = { name, ws, token: crypto.randomBytes(16).toString("hex"), left: 0, gone: false };
+    const p = { name, ws, token: crypto.randomBytes(16).toString("hex"), left: 0, gone: false, spell: FIRST_SPELL };
     room.players.push(p); ws.room = room; ws.player = p; sendRoom(room);
   }
   const cleanName = v => typeof v === "string" ? v.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 16) : "";
@@ -75,6 +75,8 @@ function startServer(opts = {}) {
     if (c.c === "aim") return isInt(c.id, 1, 1e9) && typeof c.aim === "string" && Object.hasOwn(AIMS, c.aim) ? { c: "aim", id: c.id, aim: c.aim } : null;
     if (c.c === "ready") return typeof c.v === "boolean" ? { c: "ready", v: c.v } : null;
     if (c.c === "send") return isInt(c.to, 0, MAX_PLAYERS - 1) && isInt(c.gold, 0, 1e9) && isInt(c.wood, 0, 1e9) ? { c: "send", to: c.to, gold: c.gold, wood: c.wood } : null;
+    if (c.c === "cast") return c.x === undefined && c.y === undefined ? { c: "cast" } : isInt(c.x, 0, MAX_XY) && isInt(c.y, 0, MAX_XY) ? { c: "cast", x: c.x, y: c.y } : null;
+    if (c.c === "vote") return isInt(c.k, 0, 2) ? { c: "vote", k: c.k } : null;
     if (c.c === "endless") return { c: "endless" };
     return null;
   }
@@ -120,6 +122,8 @@ function startServer(opts = {}) {
   };
   const inRoom = {
     diff(room, i, d) { if (i !== hostOf(room) || room.started || typeof d.diff !== "string" || !Object.hasOwn(DIFFS, d.diff)) return; room.diff = d.diff; sendRoom(room); },
+    // Der Zauber hängt am Spieler, nicht am Platz: Beim Tauschen der Positionen wandert er mit
+    spell(room, i, d) { if (room.started || typeof d.spell !== "string" || !Object.hasOwn(SPELLS, d.spell)) return; room.players[i].spell = d.spell; sendRoom(room); },
     swap(room, i, d) {                         // die Spieler d.p und d.to tauschen ihre Positionen
       if (i !== hostOf(room)) return "Die Positionen verteilt der Gastgeber.";
       const q = room.players, last = q.length - 1;
@@ -130,7 +134,7 @@ function startServer(opts = {}) {
       if (i !== hostOf(room)) return "Nur der Gastgeber kann starten.";
       if (room.started) return;
       room.players = room.players.filter(p => p.ws);
-      room.sim.reset(room.diff, room.players.length);
+      room.sim.reset(room.diff, room.players.length, { spells: room.players.map(p => p.spell), seed: crypto.randomInt(2 ** 32) });
       Object.assign(room, { started: true, paused: false, speed: 1, queue: [], sent: 0, hashed: 0, acc: 0 });
       sendRoom(room); for (const p of room.players) sendSnap(room, p.ws);
     },

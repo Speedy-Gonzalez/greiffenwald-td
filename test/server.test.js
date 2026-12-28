@@ -101,6 +101,37 @@ test("Gastgeber verteilt die Positionen und bleibt Gastgeber", async () => {
   await x.end();
 });
 
+test("Zauber: Wahl in der Lobby, wandert beim Tauschen mit, Server prüft Ziel und Abklingzeit, Rückkehr behält sie", async () => {
+  const x = await setup(3), { cs, room } = x;
+  for (const spell of ["toString", 5, null, ["gold"]]) cs[1].net.send({ m: "spell", spell });
+  cs[1].net.send({ m: "spell", spell: "meteor" }); cs[2].net.send({ m: "spell", spell: "gold" });
+  await until(() => cs.every(c => c.net.room.players.map(p => p.spell).join() === "frost,meteor,gold"), "alle sehen die Wahl");
+  cs[0].net.send({ m: "swap", p: 0, to: 1 }); await until(() => cs[1].net.room.you === 0, "Tausch"); await go(x);
+  for (const c of cs) assert.deepEqual(c.sim.S.players.map(q => q.spell), ["meteor", "frost", "gold"]);
+  cs[1].net.send({ m: "spell", spell: "gold" }); cs[1].net.cmd({ c: "cast", x: 5, y: 5 }); await until(() => cs[1].errs.length === 1, "vor Welle 1"); assert.equal(room.players[0].spell, "meteor");
+  for (const c of cs.slice(0, 2)) c.net.cmd({ c: "ready", v: true }); await until(() => room.sim.S.wave === 1, "Welle");
+  cs[1].net.cmd({ c: "cast", x: 96, y: 5 }); await until(() => cs[1].errs.length === 2, "Ziel ungültig"); assert.equal(room.sim.S.players[0].cool, 0);
+  cs[1].net.cmd({ c: "cast", x: 60, y: 5 }); await until(() => cs.every(c => c.sim.S.players[0].cool > 0), "gewirkt");
+  cs[1].net.cmd({ c: "cast", x: 60, y: 5 }); await until(() => cs[1].errs.length === 3, "Abklingzeit"); assert.match(cs[1].errs[2], /wieder bereit/);
+  room.players[0].ws.terminate(); await until(() => cs[1].snaps === 2, "Rückkehr"); assert.ok(cs[1].sim.S.players[0].cool > 60);
+  cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause");
+  for (const c of cs) { await until(() => c.net.lag === 0 && c.sim.S.tick === room.sim.S.tick, "Aufholen"); assert.equal(c.sim.hash(), room.sim.hash()); assert.equal(c.net.desyncs, 0); }
+  await x.end();
+});
+
+test("Abstimmung über eine Prüfung: gleiche Auswahl für alle, bleibt nach Rückkehr richtig", async () => {
+  const x = await setup(3), { cs, room } = x; await go(x); room.sim.S.wave = 4; room.sim.S.lives = 1e6; cs.forEach(c => c.net.send({ m: "sync" })); await until(() => cs.every(c => c.snaps === 2 && c.sim.S.wave === 4), "Abgleich");
+  for (const c of cs.slice(0, 2)) c.net.cmd({ c: "ready", v: true }); await until(() => cs.every(c => c.sim.S.vote), "Abstimmung");
+  const { offer } = room.sim.S.vote; for (const c of cs) assert.deepEqual(c.sim.S.vote.offer, offer);
+  cs[0].net.cmd({ c: "vote", k: 1 }); cs[1].net.cmd({ c: "vote", k: 2 }); await until(() => cs.every(c => c.sim.S.players[1].vote === 2), "Stimmen"); cs[1].net.cmd({ c: "vote", k: 1 }); await until(() => cs.every(c => c.sim.S.players[1].vote === 1), "umentschieden");
+  room.players[2].ws.terminate(); await until(() => cs[2].snaps === 3, "Rückkehr"); assert.deepEqual(cs[2].sim.S.players.map(q => q.vote), [1, 1, -1]);
+  cs[0].net.send({ m: "speed", v: 3 }); await until(() => !room.sim.S.spawn, "alle Gegner da", 15000); for (const c of cs.slice(0, 2)) c.net.cmd({ c: "ready", v: true });
+  await until(() => cs.every(c => c.sim.S.wave === 6), "nächste Welle"); for (const c of cs) assert.deepEqual(c.sim.S.trials, [{ k: offer[0], from: 6, to: 9 }]);
+  cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause");
+  for (const c of cs) { await until(() => c.net.lag === 0 && c.sim.S.tick === room.sim.S.tick, "Aufholen"); assert.equal(c.sim.hash(), room.sim.hash()); assert.equal(c.net.desyncs, 0); }
+  await x.end();
+});
+
 test("Manipulierter Client wird berichtigt", async () => {
   const x = await setup(2), { cs, room } = x; await go(x);
   cs[1].sim.S.players[1].gold = 99999; cs[1].net.cmd({ c: "build", t: "chaos", x: 5, y: 5 });
@@ -145,8 +176,8 @@ test("Ungültige Nachrichten und Dateizugriffe", async () => {
   const x = await setup(1); await go(x); const { base, room, app } = x;
   const own = room.players[0].ws, raw = s => own.emit("message", Buffer.from(s), false);
   for (const s of ["", "null", "[]", "{", "1", '{"m":"__proto__"}', '{"m":"constructor"}', '{"m":"cmd"}', '{"m":"cmd","cmd":{"c":"gone","p":0}}', '{"m":"cmd","cmd":{"c":"here","p":0,"v":false}}', '{"m":"cmd","cmd":{"c":"build","t":"toString","x":3,"y":3}}',
-    '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":3.5,"y":3}}', '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":-1,"y":3}}', '{"m":"cmd","cmd":{"c":"sell","id":"1"}}', '{"m":"cmd","cmd":{"c":"aim","id":1,"aim":["first"]}}', '{"m":"cmd","cmd":{"c":"send","to":0,"gold":-5,"wood":0}}', '{"m":"cmd","cmd":{"c":"send","to":0,"gold":1.5,"wood":0}}', '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":60,"y":60}}', '{"m":"speed","v":1000}', '{"m":"ping","x":null,"y":1}', '{"m":"diff","diff":"schwer"}']) raw(s);
-  assert.equal(room.sim.S.towers.length, 0); assert.equal(room.sim.S.players[0].gone, false); assert.equal(room.speed, 1); assert.ok(app.rooms.size);
+    '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":3.5,"y":3}}', '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":-1,"y":3}}', '{"m":"cmd","cmd":{"c":"sell","id":"1"}}', '{"m":"cmd","cmd":{"c":"aim","id":1,"aim":["first"]}}', '{"m":"cmd","cmd":{"c":"send","to":0,"gold":-5,"wood":0}}', '{"m":"cmd","cmd":{"c":"send","to":0,"gold":1.5,"wood":0}}', '{"m":"cmd","cmd":{"c":"build","t":"pfeil","x":60,"y":60}}', '{"m":"cmd","cmd":{"c":"cast","x":1.5,"y":3}}', '{"m":"cmd","cmd":{"c":"cast","x":3}}', '{"m":"cmd","cmd":{"c":"vote","k":3}}', '{"m":"cmd","cmd":{"c":"vote","k":"1"}}', '{"m":"spell","spell":"gold"}', '{"m":"speed","v":1000}', '{"m":"ping","x":null,"y":1}', '{"m":"diff","diff":"schwer"}']) raw(s);
+  assert.equal(room.sim.S.towers.length, 0); assert.equal(room.sim.S.players[0].gone, false); assert.equal(room.speed, 1); assert.equal(room.players[0].spell, "frost"); assert.ok(app.rooms.size);
   const open = () => new Promise(r => { const w = new WebSocket(`ws://${base}/ws`); w.on("error", () => {}); w.on("open", () => r(w)); }), closed = w => new Promise(r => w.on("close", r));
   let w = await open(); let c = closed(w); w.send("x".repeat(5000)); await c;                                  // zu groß
   w = await open(); c = closed(w); for (let i = 0; i < 200; i++) w.send("{}"); await c;                      // zu viele

@@ -3,11 +3,13 @@
      npm run balance                                   alles
      npm run balance -- --spieler 1,5-8 --stufe normal Auswahl
      npm run balance -- --bot passend,nur-pfeil --partien 10
+     npm run balance -- --spieler 4 --bot passend --zauber ohne,gemischt    mit und ohne Zauber im Vergleich
+     npm run balance -- --spieler 4 --bot passend --pruefung nie,eile,horde  Prüfungen im Vergleich
      npm run balance -- --json ergebnis.json           Rohdaten dazu
    Gleiche Einstellungen liefern gleiche Ergebnisse. Bots spielen schlechter als geübte Menschen:
    Aussagekräftig ist der Vergleich zwischen ihnen, nicht die Siegquote für sich. */
 const { Worker, isMainThread, parentPort } = require("node:worker_threads"), os = require("node:os"), fs = require("node:fs");
-const { MAX_PLAYERS, mapFor, livesFor, MAPS, LAST_WAVE, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, waveInfo, escortInfo, upCost, specCost, FORMS, SPECS, createSim } = require("../sim.js");
+const { MAX_PLAYERS, mapFor, livesFor, MAPS, LAST_WAVE, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, waveInfo, escortInfo, upCost, specCost, FORMS, SPECS, SPELLS, TRIALS, meteorDmg, createSim } = require("../sim.js");
 
 const SINGLE = ["pfeil", "klinge", "kanone", "frost", "gift", "blitz"];
 /* allow: erlaubte Türme. random: baut wahllos am Weg, wie ein Anfänger. early: ruft Wellen sofort. weak: Der erste Spieler baut wahllos, die übrigen spielen wie „passend“ */
@@ -19,12 +21,14 @@ const BOTS = {
 const FROST = 0.5;                       // wie hoch die Bots Verlangsamung bewerten; ausprobiert, mit 1 kaufen sie zu viele Frosttürme
 const LIMIT = 150;                       // Spielminuten, danach gilt eine Partie als festgefahren
 const COOP_BOTS = ["passend", "zufall"];
+// Zauber der Bots im Koop: gemischt = reihum verteilt, sonst alle denselben. Prüfungen: immer = die erste angebotene, zufall = jeder stimmt zufällig, eine bestimmte = nur für diese
+const CASTS = ["ohne", "gemischt", ...Object.keys(SPELLS)], VOTES = ["nie", "immer", "zufall", ...Object.keys(TRIALS)];
 
 /* ============================ Ein Bot je Spieler ============================ */
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
 const near = (x, y, a, b) => Math.sqrt((x - a) ** 2 + (y - b) ** 2);
 
-function createBot(sim, p, cfg, r) {
+function createBot(sim, p, cfg, r, { casts, votes, luck }) {
   const { land } = sim.map, lanes = sim.lanes, W = land[0].length, H = land.length;
   const weight = lanes.map(l => l.owner === p ? 1 : 0), coop = lanes.length > 1;
   const ways = lanes.map((_, k) => k).filter(k => weight[k]);
@@ -108,7 +112,30 @@ function createBot(sim, p, cfg, r) {
     const type = cfg.allow[Math.floor(r() * cfg.allow.length)], s = spots(1)[0];
     return s && (TOWERS[type].wood || 0) <= sim.S.players[p].wood && allowed(type, ...s) ? { gold: TOWERS[type].gold, cmd: { c: "build", t: type, x: s[0], y: s[1] } } : null;
   }
+  // Zaubern, sobald es sich lohnt. Ziele sind Felder mit Gegnern oder eigene Türme, auch in fremden Gebieten
+  function cast() {
+    const S = sim.S, me = S.players[p], z = SPELLS[me.spell]; if (!z || S.wave < 1 || me.cool > 0) return;
+    if (!z.aim) { sim.apply(p, { c: "cast" }); return; }
+    const foes = S.creeps.filter(c => !c.dead); if (!foes.length) return;
+    const inside = (list, a) => list.filter(o => near(o.x, o.y, a.x, a.y) <= z.r), dmg = meteorDmg(S.wave), guns = S.towers.filter(t => TOWERS[t.type].dmg);
+    const worth = {
+      meteor: a => inside(foes, a).reduce((n, c) => n + Math.min(c.hp, dmg), 0) / dmg,
+      frost: a => inside(guns, a).length ? inside(foes, a).reduce((n, c) => n + (c.boss ? 6 : 1), 0) : 0,
+      rausch: a => inside(foes, a).length ? inside(guns, a).reduce((n, t) => n + t.spent, 0) / 200 : 0,
+    }[me.spell];
+    let best = null, top = 0; const from = me.spell === "rausch" ? guns : foes, gap = Math.max(1, Math.ceil(from.length / 40));
+    for (let i = 0; i < from.length; i += gap) { const v = worth(from[i]); if (v > top) { top = v; best = from[i]; } }
+    const boss = me.spell === "meteor" && foes.some(c => c.boss);
+    if (best && top >= (me.spell === "rausch" ? Math.min(5, S.wave / 2) : boss ? 1 : 4)) sim.apply(p, { c: "cast", x: Math.round(best.x), y: Math.round(best.y) });
+  }
+  let voted = 0;
+  function vote() {
+    const v = sim.S.vote; if (!v || voted === v.wave) return; voted = v.wave;
+    const k = votes === "nie" ? 0 : votes === "immer" ? 1 : votes === "zufall" ? Math.floor(luck() * 3) : v.offer.indexOf(votes) + 1;
+    sim.apply(p, { c: "vote", k });
+  }
   return function act() {
+    vote(); if (casts !== "ohne") cast();
     for (let i = 0; i < 8; i++) {
       const key = `${sim.S.wave},${sim.S.timer === null},${sim.S.players[p].wood}`;
       if (!plan || planned !== key) { plan = cfg.random || cfg.weak && !p ? gamble() : think(); planned = key; }
@@ -119,21 +146,23 @@ function createBot(sim, p, cfg, r) {
 }
 
 /* ============================ Eine Partie ============================ */
-function play({ players, diff, bot, seed }) {
-  const cfg = BOTS[bot], lost = {}, bounty = Array(players).fill(0), leaks = Array(players).fill(0); let saved = 0; const specs = {};
+function play({ players, diff, bot, seed, zauber = "gemischt", pruefung = "nie" }) {
+  const cfg = BOTS[bot], lost = {}, bounty = Array(players).fill(0), leaks = Array(players).fill(0); let saved = 0; const specs = {}, casts = {}, trials = {};
   const home = c => sim.lanes[c.lane].owner;
   const sim = createSim({
     leaked(c, cost) { lost[c.w] = (lost[c.w] || 0) + cost; leaks[home(c)] += cost; },
     killed(c, who) { if (who >= 0) { bounty[who] += c.gold; if (home(c) !== who) saved++; } },
+    cast(p, k) { casts[k] = (casts[k] || 0) + 1; }, voteDone(k) { if (k) trials[k] = (trials[k] || 0) + 1; },
   });
-  const r = rng(seed * 7919 + players * 101), S = sim.reset(diff, players), own = rng(seed * 104729 + players), bots = S.players.map((_, p) => createBot(sim, p, cfg, cfg.weak && !p ? own : r));
+  const r = rng(seed * 7919 + players * 101), all = Object.keys(SPELLS), luck = rng(seed * 6007 + players),
+    S = sim.reset(diff, players, { spells: Array.from({ length: players }, (_, p) => SPELLS[zauber] ? zauber : all[(p + seed) % all.length]), seed: seed * 2654435 }), own = rng(seed * 104729 + players), bots = S.players.map((_, p) => createBot(sim, p, cfg, cfg.weak && !p ? own : r, { casts: zauber, votes: pruefung, luck }));
   for (let i = 0; i < 60 * 60 * LIMIT && !S.over; i++) {
     if (i % 30 === 0) { for (const b of bots) b(); if (cfg.early && S.timer !== null && S.wave) S.players.forEach((_, p) => sim.apply(p, { c: "ready", v: true })); }
     sim.step();
   }
   const spent = {}; for (const t of S.towers) spent[t.type] = (spent[t.type] || 0) + t.spent;
   for (const t of S.towers) if (t.spec !== undefined) { const k = SPECS[t.type][t.spec].name; specs[k] = (specs[k] || 0) + 1; }
-  return { players, diff, bot, seed, done: S.over, won: S.won, wave: S.won ? LAST_WAVE : S.wave - 1, lives: S.lives, minutes: S.time / 60, lost, bounty, leaks, saved, spent, specs, towers: S.towers.length, left: S.players.map(q => q.gold) };
+  return { players, diff, bot, seed, zauber, pruefung, casts, trials, done: S.over, won: S.won, wave: S.won ? LAST_WAVE : S.wave - 1, lives: S.lives, minutes: S.time / 60, lost, bounty, leaks, saved, spent, specs, towers: S.towers.length, left: S.players.map(q => q.gold) };
 }
 
 /* ============================ Auswertung ============================ */
@@ -166,6 +195,13 @@ function report(res, counts, diffs, bots) {
       console.log(`  Von Mitspielern erledigte Gegner: ${one(mean(good.map(x => x.saved)))} je Partie.`);
     }
   }
+  // Zauber und Prüfungen: gleiche Partien, nur diese Einstellung ist anders
+  const kinds = [...new Set(res.map(x => `${x.zauber}|${x.pruefung}`))];
+  if (kinds.length > 1) for (const b of bots) for (const n of counts.filter(n => n > 1)) {
+    const g = res.filter(x => x.bot === b && x.players === n); if (!g.length) continue;
+    console.log(`\nBot „${b}“, ${n} Spieler, nach Zauber und Prüfung: überstandene Wellen im Schnitt / Siegquote / Anteil verlorener Leben / Gold in Türmen je Spieler`);
+    table(["Zauber, Prüfung", ...diffs.map(d => DIFFS[d].name)], kinds.map(k => [k.replace("|", ", "), ...diffs.map(d => { const h = g.filter(x => `${x.zauber}|${x.pruefung}` === k && x.diff === d); return h.length ? `${cell(h)} / ${pct(1 - mean(h.map(x => x.lives)) / livesFor(d, n))} / ${Math.round(mean(h.map(x => Object.values(x.spent).reduce((a, v) => a + v, 0))) / n)}` : ""; })]));
+  }
   // Verlorene Leben in Prozent der vorhandenen: vergleichbar über alle Spielerzahlen
   if (counts.length > 1) for (const b of bots.filter(b => res.some(x => x.bot === b))) {
     console.log(`\nBot „${b}“ nach Spielerzahl: überstandene Wellen im Schnitt / Siegquote / Anteil verlorener Leben`);
@@ -175,12 +211,12 @@ function report(res, counts, diffs, bots) {
 }
 
 async function main() {
-  const { values: o } = require("node:util").parseArgs({ options: { spieler: { type: "string" }, stufe: { type: "string" }, bot: { type: "string" }, partien: { type: "string", default: "4" }, json: { type: "string" } } });
+  const { values: o } = require("node:util").parseArgs({ options: { spieler: { type: "string" }, stufe: { type: "string" }, bot: { type: "string" }, zauber: { type: "string", default: "gemischt" }, pruefung: { type: "string", default: "nie" }, partien: { type: "string", default: "4" }, json: { type: "string" } } });
   const pick = (v, all, what) => { if (!v) return all; const l = v.split(","), bad = l.find(x => !all.includes(x)); if (bad !== undefined) { console.error(`Unbekannt bei --${what}: ${bad}. Möglich: ${all.join(", ")}`); process.exit(1); } return l; };
-  const counts = pick(o.spieler && o.spieler.replace(/(\d+)-(\d+)/g, (_, a, b) => Array.from({ length: Math.max(0, Math.min(99, b) - a + 1) }, (_, i) => +a + i).join()), Array.from({ length: MAX_PLAYERS }, (_, i) => String(i + 1)), "spieler").map(Number), diffs = pick(o.stufe, Object.keys(DIFFS), "stufe"), bots = pick(o.bot, Object.keys(BOTS), "bot"), games = Number(o.partien);
+  const counts = pick(o.spieler && o.spieler.replace(/(\d+)-(\d+)/g, (_, a, b) => Array.from({ length: Math.max(0, Math.min(99, b) - a + 1) }, (_, i) => +a + i).join()), Array.from({ length: MAX_PLAYERS }, (_, i) => String(i + 1)), "spieler").map(Number), diffs = pick(o.stufe, Object.keys(DIFFS), "stufe"), bots = pick(o.bot, Object.keys(BOTS), "bot"), casts = pick(o.zauber, CASTS, "zauber"), votes = pick(o.pruefung, VOTES, "pruefung"), games = Number(o.partien);
   if (!Number.isInteger(games) || games < 1) { console.error("--partien braucht eine ganze Zahl ab 1."); process.exit(1); }
   const jobs = [];
-  for (const players of counts) for (const diff of diffs) for (const bot of bots) if (players === 1 || o.bot || COOP_BOTS.includes(bot)) for (let seed = 1; seed <= games; seed++) jobs.push({ players, diff, bot, seed });
+  for (const players of counts) for (const diff of diffs) for (const bot of bots) if (players === 1 || o.bot || COOP_BOTS.includes(bot)) for (const zauber of players > 1 ? casts : casts.slice(0, 1)) for (const pruefung of players > 1 ? votes : votes.slice(0, 1)) for (let seed = 1; seed <= games; seed++) jobs.push({ players, diff, bot, seed, zauber, pruefung });
   jobs.sort((a, b) => b.players - a.players);                                // lange Partien zuerst, dann sind alle Kerne bis zum Schluss beschäftigt
   const res = [], n = Math.min(jobs.length, Math.max(1, os.availableParallelism() - 2)), t0 = Date.now(); let next = 0;
   console.log(`${jobs.length} Partien auf ${n} Kernen …`);
@@ -188,7 +224,7 @@ async function main() {
     const w = new Worker(__filename), more = () => { if (next < jobs.length) w.postMessage(jobs[next++]); else { w.terminate(); ok(); } };
     w.on("message", x => { res.push(x); more(); }); w.on("error", no); more();
   })));
-  res.sort((a, b) => a.players - b.players || a.diff.localeCompare(b.diff) || a.bot.localeCompare(b.bot) || a.seed - b.seed);
+  res.sort((a, b) => a.players - b.players || a.diff.localeCompare(b.diff) || a.bot.localeCompare(b.bot) || a.zauber.localeCompare(b.zauber) || a.pruefung.localeCompare(b.pruefung) || a.seed - b.seed);
   report(res, counts, diffs, bots);
   if (o.json) fs.writeFileSync(o.json, JSON.stringify(res));
   console.log(`\nFertig nach ${Math.round((Date.now() - t0) / 1000)} s.`);

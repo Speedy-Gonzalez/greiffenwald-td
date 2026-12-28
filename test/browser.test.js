@@ -58,7 +58,7 @@ test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, as
   await page.click('[data-diff="normal"]');
   assert.ok(await page.isHidden("#menu"));
   const fresh = await state(page);
-  assert.deepEqual([fresh.wave, fresh.gold, fresh.lives, fresh.towers], [0, 130, 20, []]);
+  assert.deepEqual([fresh.wave, fresh.gold, fresh.lives, fresh.towers], [0, 130, 20, []]); assert.ok(await page.isHidden("#dock"));
 
   const spot = await build(page, "Q", "pfeil");
   assert.equal((await state(page)).gold, 115);
@@ -239,6 +239,39 @@ test("Koop: Turm voll ausbauen und spezialisieren", { skip }, async t => {
   for (const p of [a, b]) await p.waitForFunction(() => S.towers[0].spec === 1);
   await a.waitForFunction(() => /Scharfschütze/.test(document.getElementById("stats").textContent));
   assert.equal(await a.locator('#card button[aria-label^="Salve"]').count(), 0);
+  for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
+});
+
+test("Koop: Zauber wählen und wirken, über eine Prüfung abstimmen", { skip }, async t => {
+  const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
+  const link = await a.inputValue("#iLink"), b = await open(t, link), room = app.rooms.get(new URL(link).searchParams.get("raum")), shots = process.env.SHOTS;
+  await b.fill("#iName", "Ben"); await b.click('[data-act="join"]'); await a.waitForFunction(() => document.querySelectorAll("#crew li").length === 2);
+  await a.selectOption("#iSpell", "meteor"); await b.selectOption("#iSpell", "gold");
+  for (const p of [a, b]) await p.waitForFunction(() => [...document.querySelectorAll("#crew .spell")].map(e => e.textContent).join() === "Meteor,Gold");
+  if (shots) await a.screenshot({ path: shots + "/lobby.png" });
+  await a.click('[data-act="go"]'); for (const p of [a, b]) await p.waitForFunction(() => joined && $("menu").hidden);
+  assert.match(await a.textContent("#cast"), /Meteor.*ab Welle 1/); room.sim.S.wave = 4; room.sim.S.lives = 1e6;
+  for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.wave === 4); await p.evaluate(() => { net.desyncs = 0; }); }
+  await a.keyboard.press("n"); await b.keyboard.press("n"); for (const p of [a, b]) await p.waitForFunction(() => S.vote && S.creeps.length);
+  // Meteor: Escape bricht die Zielwahl ab, der Klick wirkt ihn
+  await a.mouse.move(500, 350); await a.keyboard.press("c"); assert.equal(await a.evaluate(() => casting), true); await a.keyboard.press("Escape"); assert.equal(await a.evaluate(() => casting), false);
+  await a.keyboard.press("c"); await a.waitForTimeout(100); if (shots) await a.screenshot({ path: shots + "/ziel.png" }); await a.mouse.click(500, 350); for (const p of [a, b]) await p.waitForFunction(() => S.players[0].cool > 0);
+  if (shots) await a.screenshot({ path: shots + "/meteor.png" });
+  await b.waitForFunction(() => /Anna wirkt Meteor/.test($("log").textContent)); await a.waitForFunction(() => /noch \d+ s/.test($("cast").textContent)); assert.equal(await a.evaluate(() => casting), false);
+  await b.click("#cast"); await a.waitForFunction(() => /Ben wirkt Goldregen/.test($("log").textContent));
+  // Stimmen: für alle sichtbar, änderbar; die Vorschau zeigt die führende Prüfung
+  await a.click('[data-vote="1"]'); await b.click('[data-vote="2"]'); await a.waitForFunction(() => document.querySelector('[data-vote="2"] .dot')); await b.click('[data-vote="1"]');
+  for (const p of [a, b]) { await p.waitForFunction(() => document.querySelectorAll('[data-vote="1"] .dot').length === 2); assert.equal(await p.locator("#waveList .trial").count(), 4); }
+  for (const [width, height] of [[1280, 580], [1366, 625], [1280, 860]]) {
+    await a.setViewportSize({ width, height }); await a.waitForTimeout(200); if (shots) await a.screenshot({ path: `${shots}/wahl${height}.png` });
+    const [dock, players, stage, mini] = await a.evaluate(() => ["dock", "players", "stage", "mini"].map(i => { const r = $(i).getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left }; }));
+    assert.ok(dock.t > players.b && dock.t > mini.b && dock.b <= stage.b && dock.l > 0, JSON.stringify({ height, dock, players, stage, mini }));
+  }
+  await a.click('#bSpeed'); await a.click('#bSpeed'); await a.waitForFunction(() => !S.spawn); await a.keyboard.press("n"); await b.keyboard.press("n");
+  for (const p of [a, b]) { await p.waitForFunction(() => S.wave === 6 && S.trials.length === 1 && $("vote").hidden); await p.waitForFunction(() => /noch 4 Wellen/.test($("trials").textContent)); }
+  await b.reload(); await b.waitForFunction(() => joined && me === 1 && S.trials.length === 1 && S.players[0].cool > 0);
+  const tick = await b.evaluate(() => S.tick); for (const p of [a, b]) await p.waitForFunction(n => S.tick > n + 90, tick);
+  if (shots) await b.screenshot({ path: shots + "/pruefung.png" });
   for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
 });
 
