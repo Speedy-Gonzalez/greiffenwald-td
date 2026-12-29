@@ -284,6 +284,15 @@ test("Prüfungen gelten genau vier Wellen lang für Haupt- und Begleitwelle", ()
   }
 });
 
+test("Große Horde bringt insgesamt etwa 10% mehr Kopfgeld, wie angekündigt", () => {
+  for (const players of [2, 4, 8, 12]) {
+    const total = trial => { const s = createSim(); s.reset("normal", players); let sum = 0;
+      for (let n = 6; n <= 29; n++) { if (n % 5 === 0) continue; s.S.trials = trial ? [{ k: "horde", from: n, to: n }] : []; s.S.wave = n - 1; s.S.spawn = null; ready(s); for (const j of s.S.spawn) sum += j.left * j.w.gold; }
+      return sum; };
+    const more = total(true) / total(false); assert.ok(more > 1.05 && more < 1.15, `${players} Spieler: ${more}`);
+  }
+});
+
 test("Belohnung erst, wenn alle vier Wellen überstanden sind, auch wenn sie sich überlappen", () => {
   const paid = []; let seed = 0; while (!toBoss(5, 2, seed).S.vote.offer.includes("eile")) seed += 999999999;
   const s = toBoss(5, 2, seed, { trialDone(k, wood) { paid.push([k, wood, s.S.wave]); } });

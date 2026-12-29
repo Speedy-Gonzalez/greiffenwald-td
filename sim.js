@@ -3,7 +3,7 @@
    Läuft unverändert im Browser (klassisches Skript) und in Node (Server, Tests).
    Alles hier muss auf jedem Rechner bitgenau gleich rechnen: kein Math.random, keine Uhrzeit,
    kein Math.hypot. Optik, Ton und Oberfläche hängen über Ereignisse (hooks) daran. */
-const SIM_VERSION = 8;     // erhöhen, wenn sich Regeln oder Protokoll ändern
+const SIM_VERSION = 9;     // erhöhen, wenn sich Regeln oder Protokoll ändern
 /* ============================ Spieldaten ============================ */
 // Route: Portal -> Rune I -> Rune II -> Rune III -> Tor. Jeder Abschnitt braucht freie Bahn auf der geraden Linie,
 // denn dort malt index.html den Pfad (Test: „Ohne Türme folgt der Weg dem gemalten Pfad“).
@@ -330,12 +330,13 @@ const SPELLS = {
 };
 const FIRST_SPELL = Object.keys(SPELLS)[0];      // für alle, die nichts wählen
 /* Prüfungen im Koop: Zu jeder Bosswelle stimmt das Team ab, ob die nächsten TRIAL_WAVES Wellen schwerer werden.
-   speed, hp, count, gold sind Faktoren für die Gegner, wood: Holz für jeden, sobald alle diese Wellen überstanden sind */
+   speed, hp, count, gold sind Faktoren für die Gegner, wood: Holz für jeden, sobald alle diese Wellen überstanden sind.
+   Bei horde bringt jeder zusätzliche Gegner Kopfgeld: Ohne gold unter 1 hilft die Prüfung mehr, als sie schadet */
 const TRIAL_WAVES = 4;
 const TRIALS = {
-  eile:  { name: "Eilmarsch", speed: 1.15, wood: 1, bad: "Gegner 15% schneller", good: "1 Holz für jeden" },
+  eile:  { name: "Eilmarsch", speed: 1.25, wood: 1, bad: "Gegner 25% schneller", good: "1 Holz für jeden" },
   fell:  { name: "Dickes Fell", hp: 1.25, gold: 1.3, bad: "Gegner mit 25% mehr Leben", good: "30% mehr Kopfgeld" },
-  horde: { name: "Große Horde", count: 1.3, hp: 0.95, bad: "30% mehr, je 5% schwächer", good: "Kopfgeld für alle Gegner" },
+  horde: { name: "Große Horde", count: 1.3, hp: 0.95, gold: 0.85, bad: "30% mehr, je 5% schwächer", good: "etwa 10% mehr Kopfgeld" },
 };
 
 // Name, Gestalt, Rüstung, Anzahl, HP-Faktor, Tempo, Farbe, Merkmale
