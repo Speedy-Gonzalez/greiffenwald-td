@@ -1989,7 +1989,7 @@ function renderInfo() {
       const { escort, trial } = next, best = Object.keys(VERSUS).filter(a => a !== "chaos" && VERSUS[a][c.armor] > 1 && !(c.immune && a === "magie") && !(c.fly && a === "belag")).map(a => ATTACK[a]);
       h = `<h2>${S.timer !== null ? "Als Nächstes" : "Danach"}: ${c.name}</h2>` + row("Eigenschaften", traits(c).join(", ")) + row("Leben je Gegner", fmt(c.hp)) + (trial ? row("Prüfung", `<b class="gold">${TRIALS[trial].name}</b> ${S.vote ? "liegt vorn" : ""} (${TRIALS[trial].bad})`) : "") + (mapNo > 1 ? row("Deine Portale", `${c.boss ? 1 : Math.round(c.count * c.many)}× ${c.name} und ${Math.max(1, Math.round(escort.count * SIDE * escort.many))}× ${escort.name} <span class="k">(${traits(escort).join(", ")})</span>`) : "") +
         row("Empfindlich gegen", best.length ? `<span class="good">${best.join(", ")}</span>` : c.armor === "held" ? "Normal und Chaos" : "Normal, Chaos") +
-        `<p>${S.towers.length < 6 ? "Türme sind Mauern: Verlängere mit ihnen den gepunkteten Weg. Flieger ignorieren das Labyrinth." : `Klicke auf Türme oder Gegner, um ihre Werte zu sehen. ${big() ? "Mit Umschalt und gedrückter linker Maustaste" : "Mit gedrückter Maustaste"} markierst du mehrere Türme, mit Doppelklick alle eigenen derselben Art.`}</p>`;
+        `<p>${S.towers.length < 6 ? "Türme sind Mauern: Verlängere mit ihnen den gepunkteten Weg. Flieger ignorieren das Labyrinth." : `Klicke auf Türme oder Gegner, um ihre Werte zu sehen. ${big() ? "Mit Umschalt und gedrückter linker Maustaste" : "Mit gedrückter Maustaste"} markierst du mehrere Türme, mit Doppelklick alle eigenen derselben ${coop() ? "Art, Stufe und Spezialisierung" : "Art und Stufe"}.`}</p>`;
     }
   }
   $("stats").innerHTML = h;   // feste Spieltexte und Zahlen, Spielernamen nur über esc()
@@ -2257,10 +2257,10 @@ $("mini").onpointerdown = $("mini").onpointermove = e => {
   const r = $("mini").getBoundingClientRect(); moveCam((e.clientX - r.left) / r.width * W - 0.5, (e.clientY - r.top) / r.height * H - 0.5);
 };
 addEventListener("keyup", e => keysDown.delete(e.key)); addEventListener("blur", () => { keysDown.clear(); pointer = null; });
-cv.ondblclick = e => {                   // alle eigenen Türme derselben Art markieren
+cv.ondblclick = e => {                   // alle eigenen Türme derselben Art, Stufe und Spezialisierung markieren
   if (inMenu || mode || casting || dragged) return;
   const { c } = cellAt(e), t = c[0] >= 0 && c[1] >= 0 && c[0] < W && c[1] < H && S.grid[id(c[0], c[1])];
-  if (myTower(t)) { mark(S.towers.filter(o => o.type === t.type && myTower(o))); ui(true); }
+  if (myTower(t)) { mark(S.towers.filter(o => o.type === t.type && o.lvl === t.lvl && o.spec === t.spec && myTower(o))); ui(true); }
 };
 const togglePause = () => { if (coop()) return net.send({ m: "pause", v: !paused }); paused = !paused; ui(true); }, cycleSpeed = () => { if (coop()) return net.send({ m: "speed", v: speed % 3 + 1 }); speed = speed % 3 + 1; ui(true); };
 const toggleSound = () => { if (woke && !muted) { woke = false; return ui(true); } muted = !muted; sound.mute(muted); store.set("-mute", muted); ui(true); };

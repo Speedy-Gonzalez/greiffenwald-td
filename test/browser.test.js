@@ -123,8 +123,8 @@ test("Baumodus: Klick auf den eigenen Turm wählt ihn, Palisaden lassen sich üb
   assert.deepEqual(page.errors, []);
 });
 
-// Setzt Palisaden (oder andere Türme) direkt ins Raster und wartet, bis die Seite sie in der passenden Form zeigt
-const setWalls = (page, cells) => page.evaluate(cells => { S.towers = []; S.grid.fill(null); for (const [x, y, type = "wall"] of cells) { const o = { id: S.nextId++, owner: 0, type, x, y, lvl: 0, cd: 0, ang: -1.57, kills: 0, spent: 5, aim: "first", kick: 0 }; S.towers.push(o); S.grid[id(x, y)] = o; } }, cells);
+// Setzt Palisaden (oder andere Türme, auch mit Stufe und Spezialisierung) direkt ins Raster und wartet, bis die Seite sie in der passenden Form zeigt
+const setWalls = (page, cells) => page.evaluate(cells => { S.towers = []; S.grid.fill(null); for (const [x, y, type = "wall", lvl = 0, spec] of cells) { const o = { id: S.nextId++, owner: 0, type, x, y, lvl, spec, cd: 0, ang: -1.57, kills: 0, spent: 5, aim: "first", kick: 0 }; S.towers.push(o); S.grid[id(x, y)] = o; } }, cells);
 const shows = (page, x, y, links) => page.waitForFunction(([x, y, k]) => { const o = S.grid[id(x, y)]; return o && wallShown.get(o) === k && sprites.get(`turmwall${k}|${Math.round(view.s)}`)?.[0]; }, [x, y, links]);
 
 test("Palisaden: Form passt zu jeder Kombination von Nachbarn", { skip }, async t => {
@@ -343,7 +343,7 @@ test("Koop: Mit der linken Taste ziehen verschiebt die Karte, Klicks gelten beim
   await a.mouse.up({ button: "right" }); await a.waitForTimeout(150); assert.equal((await info()).towers, 4);
   await a.keyboard.press("Escape"); await a.evaluate(() => { if (inMenu) closeMenu(); });
 
-  // Umschalt + ziehen markiert, auch mit Türmen anderer Art; Doppelklick markiert dieselbe Art, aber nicht nach dem Ziehen
+  // Umschalt + ziehen markiert, auch mit Türmen anderer Art; Doppelklick markiert dieselbe Art und Stufe, aber nicht nach dem Ziehen
   const pts = await a.evaluate(() => { const own = S.towers, r = cv.getBoundingClientRect(), p = (x, y) => [r.left + (x * view.s + view.ox) / view.dpr, r.top + (y * view.s + view.oy) / view.dpr], xs = own.map(o => o.x), ys = own.map(o => o.y); return [p(Math.min(...xs) - 0.45, Math.min(...ys) - 0.45), p(Math.max(...xs) + 0.45, Math.max(...ys) + 0.45)]; });
   const same = await camera(a); await a.keyboard.down("Shift"); await a.mouse.move(...pts[0]); await a.mouse.down(); await a.mouse.move(...pts[1], { steps: 4 }); await a.mouse.up(); await a.keyboard.up("Shift");
   assert.equal((await info()).group, 4); assert.deepEqual(await camera(a), same);
@@ -365,6 +365,26 @@ test("Einzelspiel: Rahmen mit und ohne Umschalt, die Karte bleibt am Rand stehen
   }
   await page.keyboard.press("q"); await page.mouse.click(600, 350, { button: "right" }); assert.equal(await page.evaluate(() => mode), null);
   await page.mouse.move(2, 350); await page.waitForTimeout(350); assert.deepEqual(await look(), old); assert.deepEqual(page.errors, []);
+});
+
+test("Doppelklick markiert nur Türme derselben Art, Stufe und Spezialisierung", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.keyboard.press("p");
+  const cells = [[4, 6, "pfeil", 0], [6, 6, "pfeil", 0], [8, 6, "pfeil", 1], [10, 6, "pfeil", 1], [12, 6, "pfeil", 2], [14, 6, "kanone", 1],
+    [4, 8, "pfeil", 3], [6, 8, "pfeil", 3], [8, 8, "pfeil", 3, 0], [10, 8, "pfeil", 3, 0], [12, 8, "pfeil", 3, 1], [14, 8, "kanone", 3, 0], [4, 10], [6, 10]];
+  await setWalls(page, cells);
+  const at = (x, y) => page.evaluate(([x, y]) => { const r = cv.getBoundingClientRect(); return [r.left + (x * view.s + view.ox) / view.dpr, r.top + (y * view.s + view.oy) / view.dpr]; }, [x, y]);
+  const marked = () => page.evaluate(() => (group.length ? group : isTower(sel) ? [sel] : []).map(o => `${o.x},${o.y}`).sort());
+  const names = list => list.map(([x, y]) => `${x},${y}`).sort();
+  for (const [x, y, type = "wall", lvl = 0, spec] of cells) {
+    await page.mouse.dblclick(...await at(x, y));
+    const same = cells.filter(([, , k = "wall", l = 0, s]) => k === type && l === lvl && s === spec);
+    assert.deepEqual(await marked(), names(same), `${type}, Stufe ${lvl + 1}, Spezialisierung ${spec}`);
+    await page.keyboard.press("Escape"); assert.deepEqual(await marked(), []);
+  }
+  // Der Rahmen nimmt weiterhin alle Arten und Stufen
+  await page.mouse.move(...await at(3.5, 5.5)); await page.mouse.down(); await page.mouse.move(...await at(14.5, 10.5), { steps: 4 }); await page.mouse.up();
+  assert.deepEqual(await marked(), names(cells));
+  assert.deepEqual(page.errors, []);
 });
 
 test("Koop: Zoom gleitet zur nächsten Stufe, das Feld unter dem Zeiger bleibt stehen", { skip }, async t => {
