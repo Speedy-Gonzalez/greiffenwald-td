@@ -281,6 +281,59 @@ test("Koop: Turm voll ausbauen und spezialisieren", { skip }, async t => {
   for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
 });
 
+// Klickt sechsmal schnell auf dieselbe Stelle, an der „Aufwerten“ zuerst liegt
+async function hammerUpgrade(page) {
+  const r = await page.locator('#card button[aria-label^="Aufwerten"]').boundingBox(), at = [r.x + r.width / 2, r.y + r.height / 2];
+  for (let i = 0; i < 6; i++) { const lvl = await page.evaluate(() => S.towers.at(-1)?.lvl); await page.mouse.click(...at); if (lvl < 3) await page.waitForFunction(l => S.towers.at(-1).lvl > l, lvl); }
+  await page.waitForTimeout(200);                                   // im Koop: Antwort des Servers abwarten
+}
+// Plätze der Befehle in der Karte, zum Beispiel { U: "0,0", V: "130,65" }
+const places = page => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#card button")].map(b => [b.querySelector(".key").textContent, `${b.offsetLeft},${b.offsetTop}`])));
+
+test("Befehlskarte: Wiederholtes Aufwerten verkauft und spezialisiert nie", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.evaluate(() => { S.players[me].gold = 1e5; S.players[me].wood = 99; });
+  const types = await page.evaluate(() => TYPES.filter(k => !TOWERS[k].wall).map(k => [TOWERS[k].key, k]));
+  assert.ok(types.some(([, k]) => k === "klinge"));
+  for (const [key, type] of types) {
+    const { x, y } = await build(page, key, type), count = (await state(page)).towers.length; await page.waitForTimeout(450); await clickAt(page, x, y);
+    const before = await places(page); await hammerUpgrade(page);
+    const { towers } = await state(page); assert.equal(towers.length, count, `${type} verkauft`); assert.equal(towers.at(-1)[3], 3, type);
+    const { U, ...rest } = before; assert.deepEqual(await places(page), rest, `${type}: Knöpfe verrutscht`);
+  }
+  // Mehrere markierte Türme: dieselben Plätze
+  const single = await places(page); await page.evaluate(() => { mark(S.towers.filter(myTower)); ui(true); }); assert.equal((await places(page)).V, single.V);
+  assert.deepEqual(page.errors, []);
+
+  const { a, room } = await coop(t); room.sim.S.players[0].gold = 9999; room.sim.S.players[0].wood = 9;
+  await a.evaluate(() => net.send({ m: "sync" })); await a.waitForFunction(() => S.players[0].gold > 9000);
+  const spot = await build(a, "Q", "pfeil"); await a.waitForTimeout(450); await a.mouse.click(spot.px, spot.py);
+  const start = await places(a); await hammerUpgrade(a);
+  assert.deepEqual(await a.evaluate(() => S.towers.map(o => [o.lvl, o.spec])), [[3, undefined]]);
+  const top = await places(a); assert.ok(top[1] && top[2]); for (const k of ["T", "V", "Esc"]) assert.equal(top[k], start[k], k);
+  await a.click('#card button[aria-label="Salve (1)"]'); await a.waitForFunction(() => S.towers[0].spec === 0); await a.waitForFunction(() => !document.querySelector('#card button[aria-label^="Salve"]'));
+  const { 1: s1, 2: s2, ...done } = top; assert.deepEqual(await places(a), done);
+  assert.deepEqual(a.errors, []);
+});
+
+test("Verkaufen: Rückfrage nur bei aufgewerteten Türmen", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.evaluate(() => { S.players[me].gold = 9999; });
+  const wallKey = await page.evaluate(() => TOWERS.wall.key), count = async () => (await state(page)).towers.length, pick = async s => { await clickAt(page, s.x, s.y); await page.waitForFunction(({ x, y }) => sel && sel.x === x && sel.y === y, s); };
+  // Stufe 1 und Palisaden: sofort
+  for (const [key, type] of [["Q", "pfeil"], [wallKey, "wall"]]) { const s = await build(page, key, type); await page.waitForTimeout(450); await pick(s); await page.keyboard.press("v"); assert.equal(await count(), 0, type); }
+  const one = await build(page, "Q", "pfeil"), two = await build(page, "Q", "pfeil"); await page.waitForTimeout(450);
+  for (const s of [one, two]) { await pick(s); await page.keyboard.press("u"); }
+  await page.keyboard.press("v"); assert.equal(await count(), 2); assert.match(await page.textContent("#log"), /Noch einmal V: .*Gold/);
+  await pick(one); await page.keyboard.press("v"); assert.equal(await count(), 2, "anderer Turm: neue Rückfrage");
+  await pick(two); await pick(one); await page.keyboard.press("v"); assert.equal(await count(), 2, "zurückgewechselt: neue Rückfrage");
+  await page.keyboard.press("u"); await page.keyboard.press("v"); assert.equal(await count(), 2, "aufgewertet: neuer Preis, neue Rückfrage");
+  await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 4100; });
+  await page.keyboard.press("v"); assert.equal(await count(), 2, "nach 4 Sekunden abgelaufen");
+  const sell = '#card button[aria-label="Verkaufen (V)"]'; await page.hover(sell); assert.match(await page.textContent("#tip"), /zweimal/);
+  await page.click(sell); assert.equal(await count(), 1);
+  await pick(two); await page.click(sell); assert.equal(await count(), 1); await page.click(sell); assert.equal(await count(), 0);
+  assert.deepEqual(page.errors, []);
+});
+
 test("Koop: Zauber wählen und wirken, über eine Prüfung abstimmen", { skip }, async t => {
   const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
   const link = await a.inputValue("#iLink"), b = await open(t, link), room = app.rooms.get(new URL(link).searchParams.get("raum")), shots = process.env.SHOTS;
