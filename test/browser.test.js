@@ -123,6 +123,50 @@ test("Baumodus: Klick auf den eigenen Turm wählt ihn, Palisaden lassen sich üb
   assert.deepEqual(page.errors, []);
 });
 
+// Setzt Palisaden (oder andere Türme) direkt ins Raster und wartet, bis die Seite sie in der passenden Form zeigt
+const setWalls = (page, cells) => page.evaluate(cells => { S.towers = []; S.grid.fill(null); for (const [x, y, type = "wall"] of cells) { const o = { id: S.nextId++, owner: 0, type, x, y, lvl: 0, cd: 0, ang: -1.57, kills: 0, spent: 5, aim: "first", kick: 0 }; S.towers.push(o); S.grid[id(x, y)] = o; } }, cells);
+const shows = (page, x, y, links) => page.waitForFunction(([x, y, k]) => { const o = S.grid[id(x, y)]; return o && wallShown.get(o) === k && sprites.get(`turmwall${k}|${Math.round(view.s)}`)?.[0]; }, [x, y, links]);
+
+test("Palisaden: Form passt zu jeder Kombination von Nachbarn", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.keyboard.press("p");
+  const X = 8, Y = 6, sides = [[0, -1], [1, 0], [0, 1], [-1, 0]], corners = [[1, -1], [1, 1], [-1, 1], [-1, -1]], near = ([dx, dy], type) => [X + dx, Y + dy, type];      // Bits: oben 1, rechts 2, unten 4, links 8
+  for (let k = 0; k < 16; k++) { await setWalls(page, [[X, Y], ...sides.filter((_, i) => k >> i & 1).map(d => near(d))]); await shows(page, X, Y, k); }
+  // Andere Türme zählen nicht
+  await setWalls(page, [[X, Y], ...sides.map(d => near(d, "pfeil"))]); await shows(page, X, Y, 0);
+  // Schräg nur, wenn beide Felder dazwischen frei sind
+  for (let i = 0; i < 4; i++) {
+    const [dx, dy] = corners[i]; await setWalls(page, [[X, Y], near([dx, dy])]); await shows(page, X, Y, 16 << i); await shows(page, X + dx, Y + dy, 16 << (i + 2) % 4);
+    await setWalls(page, [[X, Y], near([dx, dy]), near([dx, 0])]); await shows(page, X, Y, dx > 0 ? 2 : 8);
+    await setWalls(page, [[X, Y], near([dx, dy]), near([0, dy], "pfeil")]); await shows(page, X, Y, 0);
+  }
+  // Am Kartenrand geht es nicht auf der anderen Seite weiter
+  assert.deepEqual(await page.evaluate(() => { S.grid.fill(null); S.grid[id(W - 1, 4)] = S.grid[id(0, 6)] = { type: "wall" }; const r = [wallLinks(0, 5), wallLinks(W - 1, 5)]; S.grid.fill(null); return r; }), [4, 1]);
+  // Die Bilder reichen genau dort bis an die Feldgrenze, wo es weitergeht; oben an der Spitze des hintersten Pfahls, die es nur dort gibt
+  const reach = await page.evaluate(() => Array.from({ length: 16 }, (_, k) => {
+    const px = 60, b = bakeJob({ name: "turm", args: ["wall", k, 0, 1], px, box: WALL_BOX }), g = b.c.getContext("2d"), solid = (x, y) => g.getImageData(Math.round((x - WALL_BOX[0]) * px), Math.round((y - WALL_BOX[1]) * px), 1, 1).data[3] > 200;
+    return [solid(0, -0.85), solid(0.485, 0.1), solid(0, 0.62), solid(-0.485, 0.1)].reduce((n, v, i) => v ? n | 1 << i : n, 0);
+  }));
+  for (let k = 0; k < 16; k++) { const ends = k === 0 ? 10 : k === 2 || k === 8 ? 10 : k; assert.equal(reach[k], ends, `Form ${k}`); }      // waagrechte Endstücke füllen das Feld
+  assert.deepEqual(page.errors, []);
+});
+
+test("Palisaden: Bauen, Überbauen und Verkaufen ändert die Nachbarn sofort, Vorschau zeigt die Verbindung", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.evaluate(() => { S.players[me].gold = 9999; }); const wallKey = await page.evaluate(() => TOWERS.wall.key);
+  const [x, y] = await page.evaluate(() => { for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 3; x++) if ([[0, 0], [1, 0], [0, 1], [1, 1], [2, 0]].every(([a, b]) => !sim.checkBuild(me, "wall", x + a, y + b).err)) return [x, y]; });
+  // Bilder der Vorschau mitschreiben
+  await page.evaluate(() => { const real = drawTower; window.drawn = []; drawTower = (g, type, look, ...r) => { if (g === ctx && type === "wall") drawn.push(look); return real(g, type, look, ...r); }; });
+  const at = async (x, y) => { const p = await page.evaluate(([x, y]) => { const r = cv.getBoundingClientRect(); return [r.left + (x * view.s + view.ox) / view.dpr, r.top + (y * view.s + view.oy) / view.dpr]; }, [x, y]); await page.mouse.move(...p); };
+  await page.keyboard.press(wallKey); await clickAt(page, x, y); await shows(page, x, y, 0);
+  await at(x + 1, y); await page.waitForFunction(() => { const ok = drawn.includes(8); drawn.length = 0; return ok; }); await shows(page, x, y, 0);      // Vorschau rechts daneben: Verbindung nach links
+  await clickAt(page, x + 1, y); await shows(page, x, y, 2); await shows(page, x + 1, y, 8);
+  await clickAt(page, x, y + 1); await shows(page, x, y, 6); await shows(page, x, y + 1, 1); await shows(page, x + 1, y, 8);
+  await page.keyboard.press("q"); await clickAt(page, x + 1, y); await page.waitForFunction(([x, y]) => S.grid[id(x, y)].type === "pfeil", [x + 1, y]); await shows(page, x, y, 4);
+  await page.keyboard.press("Escape"); await page.waitForTimeout(450); await clickAt(page, x, y + 1); assert.equal(await selected(page), "wall"); await page.keyboard.press("v"); await shows(page, x, y, 0);
+  // Einfache Grafik nimmt dieselben Formen
+  await page.evaluate(() => { gfx = "einfach"; simple = true; }); await page.keyboard.press(wallKey); await clickAt(page, x, y + 1); await shows(page, x, y, 4); await page.waitForFunction(() => arts.has("turmwall4|0|") && arts.has("turmwall1|0|"));
+  assert.deepEqual(page.errors, []);
+});
+
 test("Ungültiger Spielstand: Menü erscheint, neues Spiel startet", { skip }, async t => {
   const page = await open(t, base), key = "greiffenwald-td-v1-save";
   for (const raw of ["{}", '{"diff":"alt"}', "[]", "5", "{kaputt"]) {
@@ -307,6 +351,15 @@ test("Koop: Ringe folgen Stufe und Besitzer, auch herausgezoomt", { skip }, asyn
   await a.setViewportSize({ width: 1000, height: 500 }); await a.evaluate(() => { cam.z = 0; placeCam(); }); await a.waitForFunction(() => view.s / view.dpr < COARSE);
   await has(`boden2|${shared}`); await a.waitForFunction(() => [...arts.keys()].some(k => k.startsWith("turmpfeil2|")));
   assert.deepEqual(a.errors, []);
+});
+
+test("Koop: Palisaden verschiedener Spieler verbinden sich, die Ringe zeigen den Besitzer", { skip }, async t => {
+  const { a, b, room } = await coop(t), spot = await free(a, "wall");
+  const cols = await a.evaluate(() => [PCOL[0], PCOL[1]]), R = room.sim.S, W = room.sim.map.land[0].length;
+  for (const [owner, x] of [[0, spot.x], [1, spot.x + 1]]) { const o = { id: R.nextId++, owner, type: "wall", x, y: spot.y, lvl: 0, cd: 0, ang: -Math.PI / 2, kills: 0, spent: 5, aim: "first", kick: 0 }; R.towers.push(o); R.grid[spot.y * W + x] = o; }
+  for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.towers.length === 2); }
+  await shows(a, spot.x, spot.y, 2); await shows(a, spot.x + 1, spot.y, 8); for (const c of cols) await a.waitForFunction(k => arts.has(k), `besitzer${c}`);
+  for (const p of [a, b]) assert.deepEqual(p.errors, []);
 });
 
 test("Koop: Turm voll ausbauen und spezialisieren", { skip }, async t => {
