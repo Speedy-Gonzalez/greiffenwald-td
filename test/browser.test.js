@@ -219,6 +219,31 @@ test("Koop: Karte verschieben, zoomen, Übersichtskarte", { skip }, async t => {
   for (const p of [a, b]) assert.deepEqual(p.errors, []);
 });
 
+test("Escape: erst abbrechen, dann Menü öffnen und schließen", { skip }, async t => {
+  const page = await open(t, base), esc = p => p.keyboard.press("Escape"), menu = p => p.isVisible("#menu"), shows = async (p, text) => { assert.ok(await menu(p)); assert.match(await p.textContent("#sheet"), text); };
+  await esc(page); await shows(page, /Aus dem Portal/);                                          // Startmenü: nichts passiert
+  await page.click('[data-act="coop"]'); await page.focus('[data-act="create"]'); await esc(page); await shows(page, /Raumcode/); await page.click('[data-act="main"]');
+  await page.click('[data-diff="normal"]'); const spot = await build(page, "Q", "pfeil"); assert.equal(await menu(page), false, "Bauen abgebrochen");
+  await page.waitForTimeout(450); await page.mouse.click(spot.px, spot.py); assert.equal(await selected(page), "pfeil");
+  await esc(page); assert.deepEqual([await selected(page), await menu(page)], [null, false]);
+  await page.evaluate(() => { const o = S.towers[0]; mark([o, o]); }); await esc(page); assert.deepEqual([await page.evaluate(() => group.length), await menu(page)], [0, false]);
+  await esc(page); await shows(page, /Weiterspielen/); await esc(page); assert.equal(await menu(page), false);
+  await page.evaluate(() => { S.lives = 0; S.over = true; finish(false); }); await esc(page); await shows(page, /Das Tor ist gefallen/);
+  assert.deepEqual(page.errors, []);
+
+  const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
+  const link = await a.inputValue("#iLink"), b = await open(t, link), room = app.rooms.get(new URL(link).searchParams.get("raum"));
+  await b.fill("#iName", "Ben"); await b.click('[data-act="join"]'); await a.waitForFunction(() => document.querySelectorAll("#crew li").length === 2);
+  await a.focus('[data-act="go"]'); await esc(a); await shows(a, /Lobby/); assert.equal(await a.evaluate(() => net.on), true);
+  await a.click('[data-act="go"]'); for (const p of [a, b]) await p.waitForFunction(() => joined && $("menu").hidden);
+  room.sim.S.wave = 1; await a.evaluate(() => net.send({ m: "sync" })); await a.waitForFunction(() => S.wave === 1);
+  await a.evaluate(() => { casting = true; }); await esc(a); assert.deepEqual([await a.evaluate(() => casting), await menu(a)], [false, false]);
+  for (const p of [a, b]) { await esc(p); await shows(p, /Partie verlassen/); await esc(p); assert.equal(await menu(p), false); }
+  await a.waitForTimeout(600);                                      // der Server schickt den Stand höchstens alle 500 ms
+  room.sim.S.lives = 0; room.sim.S.over = true; await a.evaluate(() => net.send({ m: "sync" })); await a.waitForFunction(() => menuView === "result"); await esc(a); await shows(a, /Das Tor ist gefallen/);
+  assert.deepEqual(a.errors, []);
+});
+
 test("Voller Raum mit zwölf Spielern: Lobby, Plätze tauschen, Spielerleiste, Gold schicken, Pause", { skip }, async t => {
   const a = await open(t, base); await a.click('[data-act="coop"]'); await a.fill("#iName", "Anna"); await a.click('[data-act="create"]');
   const code = new URL(await a.inputValue("#iLink")).searchParams.get("raum"), room = app.rooms.get(code), b = await open(t, base + "?raum=" + code);

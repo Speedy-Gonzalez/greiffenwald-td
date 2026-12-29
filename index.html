@@ -2138,15 +2138,21 @@ cv.ondblclick = e => {                   // alle eigenen Türme derselben Art ma
 const togglePause = () => { if (coop()) return net.send({ m: "pause", v: !paused }); paused = !paused; ui(true); }, cycleSpeed = () => { if (coop()) return net.send({ m: "speed", v: speed % 3 + 1 }); speed = speed % 3 + 1; ui(true); };
 const toggleSound = () => { if (woke && !muted) { woke = false; return ui(true); } muted = !muted; sound.mute(muted); store.set("-mute", muted); ui(true); };
 $("bPause").onclick = togglePause; $("bSpeed").onclick = cycleSpeed; $("bSound").onclick = $("mSound").onclick = toggleSound; $("bGfx").onclick = cycleGfx;
-$("bMenu").onclick = () => { if (!inMenu) { if (coop()) pauseMenu(); else mainMenu(); } };
+const gameMenu = () => { if (coop()) pauseMenu(); else mainMenu(); };
+$("bMenu").onclick = () => { if (!inMenu) gameMenu(); };
+function escape() {                    // erst abbrechen, was gerade läuft, dann das Menü öffnen. Zurück geht es nur, wo auch „Weiterspielen“ steht
+  if (inMenu) { if ($("sheet").querySelector('[data-act="resume"]')) closeMenu(); return; }
+  if (mode || casting || drag || sel || group.length) { sel = null; return setMode(null); }
+  gameMenu();
+}
 $("next").onclick = () => { callNext(); ui(true); };
 for (const b of document.querySelectorAll("#top button, #next")) b.addEventListener("click", e => { sound.play("ui"); if (e.detail) b.blur(); });
 addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.matches("input")) return;
   const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
   if (k === "M") return toggleSound();
+  if (k === "Escape") return escape();
   if (inMenu) return;
-  if (k === "Escape") { sel = null; return setMode(null); }
   if (big()) {
     if (k.startsWith("Arrow")) { e.preventDefault(); keysDown.add(k); return; }
     if (k === "H" || k === "Home") { goHome(); return placeCam(); }
