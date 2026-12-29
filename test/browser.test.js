@@ -53,6 +53,9 @@ async function build(page, key, type) {
   return spot;
 }
 
+// Zwei Tests gleichzeitig: mehr bringt nichts, weil Chromium dann dem Gleichlauf-Test die Rechenzeit nimmt
+test.describe("Browser", { concurrency: 2 }, () => {
+
 test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, async t => {
   const page = await open(t, base);
   await page.click('[data-diff="normal"]');
@@ -363,4 +366,6 @@ for (const rate of [44100, 48000, 96000]) test(`Ton läuft bei ${rate} Hz Ausgab
   await page.goto(base); await page.click("#mSound");
   await page.waitForFunction(() => sound.running && sound.playing, null, { timeout: 5000 });
   assert.equal(await page.textContent("#mSound"), "Ton an (M)"); assert.deepEqual(warnings, []);
+});
+
 });
