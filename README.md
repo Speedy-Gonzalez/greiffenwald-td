@@ -5,6 +5,8 @@ Tower Defense für einen Spieler oder im Koop für 2 bis 12 Spieler.
 ## Allein spielen
 `index.html` im Browser öffnen. `sim.js`, `net.js`, `sound.js` und `fonts/` müssen daneben liegen.
 
+Escape bricht Bauen, Zielwahl oder Auswahl ab. Ist nichts davon aktiv, öffnet es das Menü, noch einmal Escape setzt das Spiel fort. Das gilt auch im Koop, dort läuft die Partie währenddessen weiter.
+
 ## Koop-Server starten
 Node.js 20 oder neuer:
 
