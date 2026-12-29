@@ -113,7 +113,7 @@ Nach Änderungen an Spieldateien den Server neu starten.
 - **Karte bewegen:** Pfeiltasten, mit rechter oder mittlerer Maustaste ziehen oder in die Übersichtskarte klicken. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
 - Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel. Ab 5 Spielern erscheinen sie nach einem Klick auf den Namen.
 - Aufwerten und verkaufen kann nur der Besitzer.
-- Mit gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein.
+- Mit gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Auch ein einzelner aufgewerteter Turm wird erst beim zweiten V innerhalb von 4 Sekunden verkauft, Türme der Stufe 1 und Palisaden sofort. Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein.
 - Ein Klick auf einen eigenen Turm wählt ihn auch beim Bauen aus und beendet das Bauen. Ausnahme: Auf eine eigene Palisade wird der gewählte Turm gebaut.
 - Die Welle kommt früher, sobald mehr als die Hälfte der verbundenen Spieler bereit ist (N). X setzt eine Markierung am Mauszeiger.
 - Pause und Tempo bestimmt der Gastgeber. Verliert er die Verbindung, übernimmt der nächste Spieler, bis er zurück ist.

@@ -1138,7 +1138,7 @@ const soundLabel = () => sound.broken ? "Kein Ton möglich" : muted ? "Ton aus (
 const $ = i => document.getElementById(i);
 const cv = $("field"), ctx = cv.getContext("2d");
 let view = { s: 40, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 }, terrain = null;
-let group = [], drag = null, armed = -1e9;   // mehrere markierte Türme, Aufziehrahmen, Rückfrage beim Verkaufen
+let group = [], drag = null, armed = null;   // mehrere markierte Türme, Aufziehrahmen, Rückfrage beim Verkaufen
 let mode = null, sel = null, hover = null, preview = null, speed = 1, paused = false, inMenu = true;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -1705,11 +1705,17 @@ function banner(a, b) { const e = $("banner"), sm = document.createElement("smal
 function fail(err) { if (err) { say(err, "bad"); sound.play("fail"); } return !err; }
 
 /* ---- Mehrere Türme: mit gedrückter linker Maustaste einen Rahmen aufziehen ---- */
-function mark(list) { armed = -1e9; group = list.length > 1 ? list : []; sel = list.length === 1 ? list[0] : null; }
+function mark(list) { armed = null; group = list.length > 1 ? list : []; sel = list.length === 1 ? list[0] : null; }
 const dragRect = () => [Math.min(drag.x, drag.x1), Math.min(drag.y, drag.y1), Math.max(drag.x, drag.x1), Math.max(drag.y, drag.y1)];
 function endDrag() {
   const [x0, y0, x1, y1] = dragRect(), hit = S.towers.filter(o => o.x > x0 - 0.35 && o.x < x1 + 0.35 && o.y > y0 - 0.35 && o.y < y1 + 0.35), own = hit.filter(myTower);
   drag = null; mark(own.length ? own : hit.slice(0, 1)); ui(true);     // Türme der Mitspieler bleiben außen vor
+}
+// Verkaufen lässt sich nicht zurücknehmen: Erst der zweite Druck innerhalb von 4 Sekunden gilt, und nur für dieselben Türme zum selben Preis
+function sureToSell(list, what) {
+  const now = performance.now(), gold = list.reduce((n, t) => n + sellValue(t), 0), key = `${list.map(t => t.id)}|${gold}`;
+  if (armed && armed.key === key && now - armed.at <= 4000) { armed = null; return true; }
+  armed = { key, at: now }; say(`Noch einmal V: ${what} für ${gold} Gold verkaufen`, "gold"); return false;
 }
 const upgradable = () => group.filter(upCost).sort((a, b) => upCost(a).gold - upCost(b).gold);
 const GROUP = {
@@ -1721,8 +1727,7 @@ const GROUP = {
   },
   T() { const k = Object.keys(AIMS), list = group.filter(aims), aim = list.length && k[(k.indexOf(list[0].aim) + 1) % 3]; for (const t of list) act({ c: "aim", id: t.id, aim }); },
   V() {
-    const now = performance.now(), sum = group.reduce((n, t) => n + sellValue(t), 0);
-    if (now - armed > 4000) { armed = now; return say(`Noch einmal V: ${group.length} Türme für ${sum} Gold verkaufen`, "gold"); }
+    if (!sureToSell(group, `${group.length} Türme`)) return;
     const list = group; mark([]); for (const t of list) act({ c: "sell", id: t.id });
   },
 };
@@ -1785,7 +1790,7 @@ const COMMANDS = {
   U: { label: "Aufwerten", run: () => { if (myTower(sel) && fail(act({ c: "up", id: sel.id }))) ui(true); } },
   1: { label: "Spezialisierung 1", run: () => specialize(0) }, 2: { label: "Spezialisierung 2", run: () => specialize(1) },
   T: { label: "Zielwahl", run: () => { if (!myTower(sel)) return; const k = Object.keys(AIMS); fail(act({ c: "aim", id: sel.id, aim: k[(k.indexOf(sel.aim) + 1) % 3] })); ui(true); } },
-  V: { label: "Verkaufen", run: () => { if (!myTower(sel)) return; fail(act({ c: "sell", id: sel.id })); sel = null; ui(true); } },
+  V: { label: "Verkaufen", run: () => { if (!myTower(sel) || sel.lvl > 0 && !sureToSell([sel], TOWERS[sel.type].name)) return; fail(act({ c: "sell", id: sel.id })); sel = null; ui(true); } },
 };
 function glyph(g, kind) {
   g.lineWidth = 0.09; g.lineCap = "round"; g.strokeStyle = "#f4c542";
@@ -1815,6 +1820,9 @@ function towerTip(type) {
     (d.dmg ? `<p>Schaden ${d.dmg} (${ATTACK[d.atk]}) · alle ${fmt(d.cd)} s · Reichweite ${fmt(d.range)}<br>Ziele: ${d.air ? "Boden und Luft" : "nur Boden"}</p>${versusRow(d.atk)}` : "");
 }
 let cardSig = "";
+// Feste Plätze für die Befehle: Fehlt einer, bleibt sein Platz leer. Sonst träfe schnelles Klicken auf „Aufwerten“ plötzlich „Verkaufen“
+const SLOTS = ["U", "1", "2", "T", "", "", "V", "Esc"];
+const inSlots = list => SLOTS.map(k => list.find(b => b.querySelector(".key").textContent === k) || document.createElement("span"));
 function renderCard() {
   const tower = isTower(sel), sig = tower ? `t${sel.type}${sel.x},${sel.y},${sel.lvl},${sel.spec},${sel.aim},${sel.owner}` : group.length ? "g" + group.map(t => `${t.id}.${t.lvl}.${t.aim}`).join() : `b${mode}`;
   if (sig !== cardSig) {
@@ -1828,7 +1836,7 @@ function renderCard() {
       const sc = own && mapNo > 1 && specCost(t);
       if (sc) SPECS[t.type].forEach((o, k) => list.push(cardButton(String(k + 1), o.name, g => { drawTower(g, t.type, 3, -0.6, 0, 0.4); crystal(g, 0.34, 0.3, 0.11, 0.42, SPEC_COL[k], 0.1); }, sc, COMMANDS[k + 1].run, () => `<h2>${o.name} (${k + 1})</h2><p><b class="gold">${sc.gold} Gold</b> <b class="good">${sc.wood} Holz</b></p><p>${o.text}</p><p>Endgültig: Jeder Turm bekommt nur eine der beiden Spezialisierungen.</p>`)));
       if (own && TOWERS[t.type].dmg && t.type !== "klinge") list.push(cardButton("T", "Zielwahl", g => { g.translate(0, -0.22); glyph(g, "T"); }, null, COMMANDS.T.run, () => `<h2>Zielwahl (T)</h2><p>Aktuell: <b>${AIMS[t.aim]}</b>. Wechselt zwischen vorderstem, stärkstem und nächstem Gegner.</p>`));
-      if (own) list.push(cardButton("V", "Verkaufen", g => { g.translate(0, -0.22); glyph(g, "V"); }, null, COMMANDS.V.run, () => `<h2>Verkaufen (V)</h2><p>Bringt <b class="gold">${sellValue(t)} Gold</b>, 75% der Baukosten.</p>`));
+      if (own) list.push(cardButton("V", "Verkaufen", g => { g.translate(0, -0.22); glyph(g, "V"); }, null, COMMANDS.V.run, () => `<h2>Verkaufen (V)</h2><p>Bringt <b class="gold">${sellValue(t)} Gold</b>, 75% der Baukosten.${t.lvl > 0 ? " Zur Sicherheit zweimal drücken." : ""}</p>`));
       list.push(cardButton("Esc", "Zurück zum Baumenü", g => { g.translate(0, -0.22); glyph(g, "Esc"); }, null, () => { sel = null; ui(true); }, () => `<h2>Zurück (Esc)</h2><p>Zurück zum Baumenü.</p>`));
     } else if (group.length) {
       const pic = k => g => { g.translate(0, -0.22); glyph(g, k); }, ups = upgradable(), aim = group.find(aims);
@@ -1843,7 +1851,7 @@ function renderCard() {
       for (const type of TYPES) { const d = TOWERS[type], b = cardButton(d.key, d.name, g => drawTower(g, type, 0, -0.6, 0, 0.4), d, () => setMode(mode === type ? null : type), () => towerTip(type)); if (mode === type) b.classList.add("on"); list.push(b); }
       if (mode) list.push(cardButton("Esc", "Bauen beenden", g => { g.translate(0, -0.22); glyph(g, "Esc"); }, null, () => setMode(null), () => `<h2>Bauen beenden (Esc)</h2><p>Geht auch mit Rechtsklick.</p>`));
     }
-    $("card").replaceChildren(...list);
+    $("card").replaceChildren(...(tower || group.length ? inSlots(list) : list));
   }
   for (const b of $("card").children) if (b.dataset.gold) b.classList.toggle("poor", mine().gold < +b.dataset.gold || mine().wood < +b.dataset.wood);
 }
