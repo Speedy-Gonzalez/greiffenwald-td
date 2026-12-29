@@ -106,9 +106,9 @@ Nach Änderungen an Spieldateien den Server neu starten.
 
 | Prüfung | Nachteil | Belohnung |
 |---|---|---|
-| Eilmarsch | Gegner 15% schneller | 1 Holz für jeden |
+| Eilmarsch | Gegner 25% schneller | 1 Holz für jeden |
 | Dickes Fell | Gegner mit 25% mehr Leben | 30% mehr Kopfgeld |
-| Große Horde | 30% mehr Gegner mit je 5% weniger Leben | Kopfgeld auch für die zusätzlichen Gegner |
+| Große Horde | 30% mehr Gegner mit je 5% weniger Leben | insgesamt etwa 10% mehr Kopfgeld (je Gegner 15% weniger) |
 
 - **Karte bewegen:** Pfeiltasten, mit rechter oder mittlerer Maustaste ziehen oder in die Übersichtskarte klicken. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
 - Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel. Ab 5 Spielern erscheinen sie nach einem Klick auf den Namen.
