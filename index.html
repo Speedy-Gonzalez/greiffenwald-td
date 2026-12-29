@@ -1173,7 +1173,7 @@ const soundLabel = () => sound.broken ? "Kein Ton möglich" : muted ? "Ton aus (
 /* ============================ Zeichnen ============================ */
 const $ = i => document.getElementById(i);
 const cv = $("field"), ctx = cv.getContext("2d");
-let view = { s: 40, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 }, terrain = null;
+let view = { s: 40, b: 40, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 }, terrain = null;
 let group = [], drag = null, armed = null;   // mehrere markierte Türme, Aufziehrahmen, Rückfrage beim Verkaufen
 let mode = null, sel = null, hover = null, preview = null, speed = 1, paused = false, inMenu = true;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1187,7 +1187,7 @@ function syncMap() {
   ROCKS = LAND.flatMap((l, y) => [...l].flatMap((c, x) => "otr".includes(c) ? [{ x, y, c }] : [])).map((o, i) => ({ ...o, v: i % 3 }));   // feste Hindernisse
   // Runen zählen je Spieler neu
   const count = {}; RUNE_NO = RUNES.map(([x, y]) => { const { owner } = LANES.find(l => l.points.some(p => p[0] === x && p[1] === y)); return count[owner] = (count[owner] ?? -1) + 1; });
-  cam = null; const R = rng(99); FLIES = Array.from({ length: Math.round(36 * W * H / 364) }, () => [R() * W, R() * H, R() * 6, 0.3 + R() * 0.5]);
+  cam = zoom = null; const R = rng(99); FLIES = Array.from({ length: Math.round(36 * W * H / 364) }, () => [R() * W, R() * H, R() * 6, 0.3 + R() * 0.5]);
   // Umriss jedes Baugebiets als Liste von Kanten
   EDGES = S.players.map((_, k) => { const out = [], z = (x, y) => x > 0 && y > 0 && x < W - 1 && y < H - 1 && sim.zoneOf(x, y) === k && !"~=".includes(LAND[y][x]);
     if (MAPS[mapNo].zones) for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (z(x, y)) { if (!z(x - 1, y)) out.push([x - 0.5, y - 0.5, x - 0.5, y + 0.5]); if (!z(x + 1, y)) out.push([x + 0.5, y - 0.5, x + 0.5, y + 0.5]); if (!z(x, y - 1)) out.push([x - 0.5, y - 0.5, x + 0.5, y - 0.5]); if (!z(x, y + 1)) out.push([x - 0.5, y + 0.5, x + 0.5, y + 0.5]); }
@@ -1203,10 +1203,10 @@ function resize() {
   if (!r.width || !r.height || key === sizeKey) return;
   sizeKey = key;
   cv.width = r.width * dpr; cv.height = r.height * dpr;
-  if (mapNo > 1) { if (!cam) goHome(); placeCam(); if (!terrain) paintBigMap(); return; }
+  if (mapNo > 1) { zoom = null; if (!cam) goHome(); placeCam(); if (!terrain) paintBigMap(); return; }
   forgetSizes();
   const s = Math.min(r.width / (W - 0.6), r.height / (H - 0.2)) * dpr;
-  view = { s, dpr, w: cv.width, h: cv.height, ox: (cv.width - W * s) / 2 + s / 2, oy: (cv.height - H * s) / 2 + s / 2 };
+  view = { s, b: s, dpr, w: cv.width, h: cv.height, ox: (cv.width - W * s) / 2 + s / 2, oy: (cv.height - H * s) / 2 + s / 2 };
   const spec = { w: cv.width, h: cv.height, s, ox: view.ox, oy: view.oy, dpr, map: mapNo, players: seats }, show = b => { if (key === sizeKey) showTerrain(b, spec); };
   if (painters.length && terrain) order({ terrain: spec, prio: 9, done: b => show(b.c), fail: () => show(paintTerrain(spec)) }); else show(paintTerrain(spec));       // beim Laden direkt, das geht am schnellsten
 }
@@ -1215,26 +1215,35 @@ function showTerrain(b, spec) { if (terrain && terrain.close) terrain.close(); t
 /* ---- Kamera für die großen Koop-Karten. cam: Feld in der Bildmitte und Zoomstufe; die Einzelkarte passt immer ganz ins Bild ---- */
 const ZOOMS = [1, 1.4, 1.9, 2.6, 3.5];          // Stufe 0: ganze Karte sichtbar, darüber Vielfache davon auf einer Karte mit 81 Feldern Breite
 let cam = null, pan = null, pointer = null;
+let zoom = null;                       // laufender Übergang zur Stufe cam.z: k aktuelle Vergrößerung, Feld x, y bleibt auf Bildpunkt px, py
 const keysDown = new Set(), touches = new Map();
 const big = () => mapNo > 1, zoomAt = z => z ? ZOOMS[z] * Math.max(1, W / 81, H / 51) : 1;
 function placeCam() {
-  const { width: w, height: h } = cv, dpr = Math.min(devicePixelRatio || 1, maxDpr), s = Math.min(w / (W - 0.6), (h - BAR * dpr) / (H - 0.2)) * zoomAt(cam.z), old = view.s;
+  const { width: w, height: h } = cv, dpr = Math.min(devicePixelRatio || 1, maxDpr), s = Math.min(w / (W - 0.6), (h - BAR * dpr) / (H - 0.2)) * (zoom ? zoom.k : zoomAt(cam.z)), old = view.b;
+  // b: Größe, in der die Figuren gemalt sind. Während des Übergangs werden sie nur gestreckt, erst am Ziel entstehen sie neu
+  const b = zoom ? old : s; if (zoom) { cam.x = zoom.x + (w / 2 - zoom.px) / s; cam.y = zoom.y + (h / 2 - zoom.py) / s; }
   // Nicht über den Rand hinaus; ist die Karte schmaler als das Fenster, bleibt sie in der Mitte
   const hold = (v, half, lo, hi) => hi - lo <= half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, v));
   cam.x = hold(cam.x, w / 2 / s, -1, W); cam.y = hold(cam.y, h / 2 / s, -1 - BAR * dpr / s, H);
-  view = { s, dpr, w, h, ox: w / 2 - cam.x * s, oy: h / 2 - cam.y * s };
-  if (Math.abs(s - old) > 0.01) forgetSizes();
+  view = { s, b, dpr, w, h, ox: w / 2 - cam.x * s, oy: h / 2 - cam.y * s };
+  if (Math.abs(b - old) > 0.01) forgetSizes();
   aimPointer();
 }
 function goHome() {                      // auf das eigene Gebiet
   const own = MAPS[mapNo].zones[me] || MAPS[mapNo].zones[0], [a, b, c, d] = own[0];
-  cam = { x: (a + c) / 2, y: (Math.min(...own.map(z => z[1])) + Math.max(...own.map(z => z[3]))) / 2, z: cam ? cam.z : 2 };
+  cam = { x: (a + c) / 2, y: (Math.min(...own.map(z => z[1])) + Math.max(...own.map(z => z[3]))) / 2, z: cam ? cam.z : 2 }; zoom = null;
 }
-function moveCam(x, y) { if (!cam) return; cam.x = x; cam.y = y; placeCam(); }
+function moveCam(x, y) { if (!cam) return; cam.x = x; cam.y = y; if (zoom) Object.assign(zoom, { x, y, px: view.w / 2, py: view.h / 2 }); placeCam(); }
 function zoomCam(step, px = view.w / 2, py = view.h / 2) {      // px, py: Bildpunkt, der stehen bleibt
   const z = Math.max(0, Math.min(ZOOMS.length - 1, cam.z + step)); if (z === cam.z) return;
-  const x = (px - view.ox) / view.s, y = (py - view.oy) / view.s, k = zoomAt(z) / zoomAt(cam.z);
-  cam = { x: x + (cam.x - x) / k, y: y + (cam.y - y) / k, z }; placeCam();
+  zoom = { k: zoom ? zoom.k : zoomAt(cam.z), x: (px - view.ox) / view.s, y: (py - view.oy) / view.s, px, py }; cam.z = z;
+  if (still) stepZoom(0);
+}
+function stepZoom(dt) {                  // gleitet zur Zielstufe, am Anfang schnell, am Ende sanft
+  if (!zoom) return;
+  const goal = zoomAt(cam.z), way = Math.log(goal / zoom.k);
+  if (!still && Math.abs(way) > 0.001) { zoom.k *= Math.exp(way * (1 - Math.exp(-14 * dt))); return placeCam(); }
+  zoom.k = goal; placeCam(); zoom = null; placeCam();
 }
 function aimPointer() {                  // nach einer Kamerabewegung zeigt die Maus auf ein anderes Feld
   if (!pointer || !hover) return;
@@ -1315,12 +1324,16 @@ function request(set, i, spec, prio) {
   const w = set.wait || (set.wait = {}); if (w[i]) { w[i].prio = Math.max(w[i].prio, prio); return; }
   order(w[i] = { set, spec, prio, done: b => { delete w[i]; if (!set.dead) set[i] = b; }, fail: () => { delete w[i]; } });
 }
-function nearest(set, i, n) { if (set) for (let d = 1; d <= n; d++) { const b = set[(i + d) % n] || set[(i - d + n) % n]; if (b) return b; } return null; }
+// Ersatzbild: das ähnlichste, bei gleichem Abstand lieber aus set als aus old. Sonst zeigten Bäume kurz eine andere Art und Rohre woandershin
+function nearest(set, i, n, old) {
+  for (let d = 0; d <= n >> 1; d++) for (const s of [set, old]) { const b = s && (s[(i + d) % n] || s[(i - d + n) % n]); if (b) return b; }
+  return null;
+}
 let missing = false;                   // seit dem letzten Zurücksetzen fehlte ein Bild oder nur ein Ersatz war da
 let bakeUntil = 0, atOnce = false;     // atOnce: einmalig gemalte Knöpfe können nicht auf den Thread warten
 function pick(set, i, n, spec) {
   if (set[i]) return set[i];
-  const b = nearest(set, i, n) || nearest(set.old, i, n);
+  const b = nearest(set, i, n, set.old);
   if (painters.length && !atOnce) { missing = true; request(set, i, spec, b ? 2 : 3); return b; }
   if (!atOnce && b && performance.now() >= bakeUntil) missing = true;
   return atOnce || !b || performance.now() < bakeUntil ? set[i] = bakeJob(spec) : b;
@@ -1330,7 +1343,7 @@ function pick(set, i, n, spec) {
 const arts = new Map();
 function art(key, box, paint) {
   let c = arts.get(key); if (c) return c;
-  const s = view.s, w = Math.ceil(box[2] * s), h = Math.ceil(box[3] * s); c = newCanvas(w, h); c.at = [box[0], box[1], w / s, h / s];
+  const s = view.b, w = Math.ceil(box[2] * s), h = Math.ceil(box[3] * s); c = newCanvas(w, h); c.at = [box[0], box[1], w / s, h / s];
   const g = c.getContext("2d"); g.setTransform(s, 0, 0, s, -box[0] * s, -box[1] * s); paint(g); arts.set(key, c); return c;
 }
 const put = (c, x = 0, y = 0) => ctx.drawImage(c, x + c.at[0], y + c.at[1], c.at[2], c.at[3]);
@@ -1338,12 +1351,16 @@ const sprites = new Map(), creepSets = new Map(); let stale = new Map(), staleT 
 function drop(set) { set.dead = true; set.length = 0; }
 // Neue Fenstergröße: alte Bilder dienen gestreckt als Ersatz, bis die neuen fertig sind
 function forgetSizes() {
-  arts.clear(); clearTimeout(staleT); for (const set of stale.values()) drop(set); stale = new Map();
-  for (const all of [sprites, creepSets]) for (const [k, set] of all) { set.old = null; if (!set.field) continue; all.delete(k); set.dead = true; if (nearest(set, 0, set.length)) stale.set(k.slice(0, k.lastIndexOf("|")), set); }
+  arts.clear(); clearTimeout(staleT);
+  for (const all of [sprites, creepSets]) for (const [k, set] of all) {
+    const old = set.old; set.old = null; if (!set.field) continue; all.delete(k); set.dead = true;
+    if (old) old.forEach((b, i) => { set[i] ??= b; });       // was in dieser Größe noch nicht fertig war, bleibt aus der Größe davor
+    if (set.some(b => b)) stale.set(k.slice(0, k.lastIndexOf("|")), set);
+  }
   staleT = setTimeout(() => { for (const all of [sprites, creepSets]) for (const set of all.values()) set.old = null; for (const set of stale.values()) drop(set); stale = new Map(); }, 5000);
 }
 function newSet(all, name, px, field) { const set = []; set.field = field; set.old = field ? stale.get(name) : null; all.set(`${name}|${Math.round(px)}`, set); return set; }
-const scaleOf = g => { if (g === ctx) return view.s; const m = g.getTransform(); return Math.hypot(m.a, m.b); };
+const scaleOf = g => { if (g === ctx) return view.b; const m = g.getTransform(); return Math.hypot(m.a, m.b); };
 function figure(g, name, type, lvl, box, i, n) {
   const px = scaleOf(g), id = `${name}${type}${lvl}`, set = sprites.get(`${id}|${Math.round(px)}`) || newSet(sprites, id, px, g === ctx);
   // Frisch aufgewertet: bis das neue Bild da ist, bleibt die vorige Stufe stehen
@@ -1422,7 +1439,7 @@ const wallShown = new WeakMap();
 function lookOf(o) {
   if (o.type !== "wall") return o.lvl;
   const now = wallLinks(o.x, o.y), old = wallShown.get(o); if (now === old) return now;
-  const ready = k => { const set = sprites.get(`turmwall${k}|${Math.round(view.s)}`); return !!set && !!set[0]; };
+  const ready = k => { const set = sprites.get(`turmwall${k}|${Math.round(view.b)}`); return !!set && !!set[0]; };
   if (old !== undefined && ready(old)) { figure(ctx, "turm", "wall", now, WALL_BOX, 0, 1); if (!ready(now)) return old; }
   wallShown.set(o, now); return now;
 }
@@ -1436,7 +1453,7 @@ function drawTower(g, type, lvl, ang, kick, t) {
 /* ---- Gegner ---- */
 /* Bilder der Gegner: je Art, Blickrichtung und Größe ein Satz Bewegungsphasen, nach Bedarf und Zeitvorrat berechnet */
 const CREEP_BOX = [-0.86, -0.9, 1.72, 1.24], AIR_BOX = [-0.86, -0.72, 1.72, 1.0];
-const creepZoom = c => c.boss ? 2.05 : c.look === "brute" ? 1.38 : 1.26, creepSize = c => view.s * creepZoom(c);
+const creepZoom = c => c.boss ? 2.05 : c.look === "brute" ? 1.38 : 1.26, creepSize = c => view.b * creepZoom(c);
 function creepSet(c, side, px, field) {
   const name = `${c.name}|${side}`, k = `${name}|${Math.round(px)}`; let set = creepSets.get(k);
   if (set) { creepSets.delete(k); creepSets.set(k, set); return set; }      // zuletzt benutzte stehen hinten
@@ -1587,7 +1604,7 @@ const GFX = { auto: ["Auto", "Wechselt zur einfachen Grafik, wenn das Spiel daue
 let gfx = Object.hasOwn(GFX, store.get("-grafik")) ? store.get("-grafik") : "auto", simple = gfx === "einfach";      // gfx: Wahl des Spielers, simple: gilt gerade
 function cycleGfx() { const k = Object.keys(GFX); gfx = k[(k.indexOf(gfx) + 1) % k.length]; simple = gfx === "einfach"; slow = 0; store.set("-grafik", gfx); ui(true); }
 function draw(now) {
-  const coarse = view.s / view.dpr < COARSE, lean = coarse || simple;
+  const coarse = view.b / view.dpr < COARSE, lean = coarse || simple;
   const { s, ox, oy } = view, t = still ? 0 : now / 1000, dt = Math.min(0.1, (now - lastDraw) / 1000), world = () => ctx.setTransform(s, 0, 0, s, ox, oy); lastDraw = now; bakeUntil = performance.now() + 7;
   const goal = skyColor(dayPhase()); sky = sky ? sky.map((v, i) => v + (goal[i] - v) * Math.min(1, dt * 0.5)) : goal;
   shake = Math.max(0, shake - dt * 1.6); wound = Math.max(0, wound - dt * 1.4);
@@ -2133,7 +2150,7 @@ cv.onpointermove = e => {
   if (touches.has(e.pointerId)) return touchMove(e);
   if (pan) {                             // mit rechter oder mittlerer Taste verschieben
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) > 5) pan.moved = true;
-    if (pan.moved) moveCam(pan.cx - dx * view.dpr / view.s, pan.cy - dy * view.dpr / view.s);
+    if (pan.moved) { pan.x = e.clientX; pan.y = e.clientY; moveCam(cam.x - dx * view.dpr / view.s, cam.y - dy * view.dpr / view.s); }
     return;
   }
   const { x, y, c } = cellAt(e);
@@ -2151,7 +2168,7 @@ cv.onpointerdown = e => {
   if (inMenu) return;
   pointer = { clientX: e.clientX, clientY: e.clientY };
   if (big() && e.pointerType === "touch") { touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: touches.size > 0 }); cv.setPointerCapture(e.pointerId); pinch = 0; return; }
-  if (big() && e.button) { e.preventDefault(); drag = null; pan = { button: e.button, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false }; cv.setPointerCapture(e.pointerId); return; }
+  if (big() && e.button) { e.preventDefault(); drag = null; pan = { button: e.button, x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
   if (!e.button) press(e);
 };
 cv.addEventListener("wheel", e => {
@@ -2240,7 +2257,7 @@ function frame(now) {
   if (slow > 2 && view.dpr > 1) { maxDpr = Math.max(1, view.dpr - 0.5); slow = 0; resize(); }
   else if (slow > 2 && (inMenu || painters.some(w => w.jobs.length))) slow = 0;       // solange Bilder berechnet werden, ruckelt es nur vorübergehend
   else if (slow > 2 && gfx === "auto" && !simple) { simple = true; slow = 0; say("Das Spiel ruckelt, deshalb ist jetzt die einfache Grafik an. Ändern: Knopf „Grafik“ oben."); }
-  scrollKeys(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
+  stepZoom(dt); scrollKeys(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
   if (now - lastUi > 120) { lastUi = now; if (mode) refreshPreview(); ui(); }
   requestAnimationFrame(frame);
 }

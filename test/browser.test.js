@@ -278,6 +278,50 @@ test("Koop: Karte verschieben, zoomen, Übersichtskarte", { skip }, async t => {
   for (const p of [a, b]) assert.deepEqual(p.errors, []);
 });
 
+test("Koop: Zoom gleitet zur nächsten Stufe, das Feld unter dem Zeiger bleibt stehen", { skip }, async t => {
+  const { a } = await coop(t); await build(a, "Q", "pfeil"); await a.waitForFunction(() => sprites.size > 0);
+  await a.mouse.move(500, 350); await a.evaluate(() => { window.sizes = []; const d = draw; draw = now => { d(now); sizes.push(view.s); }; });
+  await a.mouse.wheel(0, -100); await a.waitForFunction(() => cam.z === 3 && Math.abs(view.s / view.b - 1) < 1e-9 && sizes.at(-1) > sizes[0] * 1.3);
+  const seen = await a.evaluate(() => [...new Set(sizes)]); assert.ok(seen.length >= 4, `nur ${seen.length} Größen`); assert.deepEqual(seen, [...seen].sort((x, y) => x - y));
+  // Übergang Bild für Bild bei 60 Bildern pro Sekunde, zwei Stufen direkt nacheinander
+  const run = await a.evaluate(() => {
+    const px = 700, py = 400, at = () => [(px - view.ox) / view.s, (py - view.oy) / view.s], from = at(), old = view.b, out = { step: 1, drift: 0, baked: 0, n: 0 };
+    zoomCam(-1, px, py); for (let i = 0; i < 200 && zoom; i++) {
+      if (i === 3) zoomCam(1, px, py);
+      const s = view.s, b = view.b, z = at(); stepZoom(1 / 60); const q = at(); out.n++; out.step = Math.max(out.step, view.s / s, s / view.s); out.baked += +(view.b !== b);
+      out.drift = Math.max(out.drift, Math.abs(q[0] - z[0]), Math.abs(q[1] - z[1]));
+    }
+    return { ...out, done: !zoom, home: Math.abs(view.b - old) < 1e-9 && Math.hypot(at()[0] - from[0], at()[1] - from[1]) < 0.01 };
+  });
+  assert.ok(run.done && run.n > 5 && run.n < 60, JSON.stringify(run)); assert.ok(run.step < 1.15 && run.drift < 0.01, JSON.stringify(run)); assert.ok(run.home && run.baked === 0, JSON.stringify(run));
+  // Mitten im Übergang verschieben: Der neue Ausschnitt gilt, und die Bilder entstehen nur einmal neu
+  const moved = await a.evaluate(() => { zoomCam(-1, 100, 100); stepZoom(1 / 60); moveCam(cam.x + 2, cam.y); const x = cam.x; let baked = 0; for (let i = 0; i < 200 && zoom; i++) { const b = view.b; stepZoom(1 / 60); baked += +(view.b !== b); } return { off: Math.abs(cam.x - x), baked }; });
+  assert.ok(moved.off < 0.01 && moved.baked === 1, JSON.stringify(moved));
+  // Beim Ziehen mit der rechten Maustaste zoomen: Danach springt der Ausschnitt nicht
+  await a.mouse.down({ button: "right" }); await a.mouse.move(300, 300, { steps: 4 }); await a.mouse.wheel(0, -100); await a.waitForFunction(() => cam.z === 3 && !zoom);
+  const held = await camera(a), size = await a.evaluate(() => view.s / view.dpr); await a.mouse.move(299, 300); assert.ok(Math.abs((await camera(a)).x - held.x) < 1.5 / size); await a.mouse.up({ button: "right" });
+  // Kartenwechsel mitten im Übergang, etwa zurück ins Einzelspiel
+  assert.equal(await a.evaluate(() => { const old = S; zoomCam(-1); S = Object.assign(Object.create(Object.getPrototypeOf(old)), old, { map: 1 }); try { syncMap(); stepZoom(1 / 60); return zoom; } finally { S = old; syncMap(); } }), null);
+  // „Bewegung reduzieren“ im Betriebssystem: ohne Übergang
+  await a.emulateMedia({ reducedMotion: "reduce" }); await a.reload(); await a.waitForFunction(() => joined && cam && S.towers.length === 1);
+  assert.deepEqual(await a.evaluate(() => { const s = view.s; zoomCam(1); return [zoom, view.s > s * 1.3, view.b === view.s]; }), [null, true, true]);
+  assert.deepEqual(a.errors, []);
+});
+
+test("Koop: Beim Zoomen behalten Bäume, Felsen und Türme ihr Aussehen, bis die neuen Bilder fertig sind", { skip }, async t => {
+  const { a } = await coop(t); await build(a, "E", "kanone");
+  const ready = () => a.waitForFunction(() => { const px = "|" + Math.round(view.b); return !zoom && !waiting.length && painters.every(w => !w.jobs.length) && [...sprites.keys()].some(k => k.startsWith("rohr") && k.endsWith(px)); });
+  await ready();
+  // Zählt Ersatzbilder, die etwas anderes zeigen als das Bild davor: andere Baumart, anderer Fels, anders gedrehtes Rohr
+  await a.evaluate(() => { window.odd = []; window.stand = 0; const p = pick; pick = (set, i, n, spec) => { const old = set.old, had = old && old[i], b = p(set, i, n, spec); if (set.field && had && b !== set[i]) { stand++; if (b !== had) odd.push(spec.name); } return b; }; });
+  for (const [step, wait] of [[-1, 1], [-1, 1], [1, 1], [1, 0], [1, 0], [-1, 1]]) { await a.evaluate(s => { zoomCam(s); while (zoom) stepZoom(1 / 60); goHome(); placeCam(); }, step); if (wait) await ready(); else await a.waitForTimeout(20); }
+  const { odd, stand } = await a.evaluate(() => ({ odd, stand })); assert.ok(stand > 0, "kein Ersatzbild gebraucht, der Test prüft nichts"); assert.deepEqual([...new Set(odd)], []);
+  // Zweimal kurz nacheinander: Bilder, die in der Zwischengröße noch nicht fertig waren, bleiben aus der Größe davor erhalten
+  const kept = await a.evaluate(() => { const all = () => new Set([...sprites].filter(([, s]) => s.field).flatMap(([k, s]) => Object.keys(s).filter(i => s[i] && i >= 0).map(i => k.slice(0, k.lastIndexOf("|")) + "#" + i))), had = all();
+    for (const z of [1, 3]) { cam.z = z; placeCam(); draw(performance.now()); } const now = new Set([...stale].flatMap(([k, s]) => Object.keys(s).filter(i => s[i] && i >= 0).map(i => k + "#" + i))); return [...had].filter(k => !now.has(k)); });
+  assert.deepEqual(kept, []); assert.deepEqual(a.errors, []);
+});
+
 test("Escape: erst abbrechen, dann Menü öffnen und schließen", { skip }, async t => {
   const page = await open(t, base), esc = p => p.keyboard.press("Escape"), menu = p => p.isVisible("#menu"), shows = async (p, text) => { assert.ok(await menu(p)); assert.match(await p.textContent("#sheet"), text); };
   await esc(page); await shows(page, /Aus dem Portal/);                                          // Startmenü: nichts passiert
