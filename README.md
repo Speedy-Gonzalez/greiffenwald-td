@@ -45,7 +45,7 @@ Ein Rechner ist der Server, alle anderen brauchen nur einen Browser. Der Server-
 
 Ein Raum fasst 12 Spieler. Sind es mehr, oder wollt ihr in kleineren Gruppen spielen, einfach mehrere Räume öffnen, sie laufen gleichzeitig auf demselben Server.
 
-Für große Runden ein paar Tipps: Der Gastgeber sollte jemand sein, der bis zum Schluss bleibt, denn nur er kann pausieren. Schwächere Mitspieler setzt er in der Lobby am besten neben erfahrene. Ruckelt es auf einem älteren Laptop, schaltet das Spiel von selbst auf einfache Grafik um. Mit dem Knopf „Grafik“ oben lässt sie sich auch fest ein- oder ausschalten, das gilt nur für den eigenen Bildschirm. Zusätzlich hilft es, näher heranzuzoomen und das Browserfenster zu verkleinern.
+Für große Runden ein paar Tipps: Der Gastgeber sollte jemand sein, der bis zum Schluss bleibt, denn nur er kann pausieren. Schwächere Mitspieler setzt er in der Lobby am besten neben erfahrene. Ruckelt es auf einem älteren Laptop, senkt das Spiel von selbst die Auflösung und schaltet dann auf einfache Grafik um. Läuft es einige Sekunden lang wieder flüssig, kehrt es Stufe für Stufe zurück. Musste es schon etwa fünfmal herunterschalten, wartet es damit mehrere Minuten, damit die Grafik nicht ständig wechselt. Mit dem Knopf „Grafik“ oben lässt sie sich auch fest ein- oder ausschalten, das gilt nur für den eigenen Bildschirm. Zusätzlich hilft es, näher heranzuzoomen und das Browserfenster zu verkleinern.
 
 **Wenn die Gäste nicht auf die Seite kommen:**
 - `http://` mit eintippen, manche Browser versuchen sonst `https://`.

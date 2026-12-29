@@ -1196,7 +1196,7 @@ function syncMap() {
   terrain = null; sizeKey = ""; resize();
 }
 let ground0 = null;                    // Ausschnitt, für den das Gelände gemalt ist
-let maxDpr = 2, slow = 0, sizeKey = "", resizeT = 0;
+let maxDpr = 2, sizeKey = "", resizeT = 0;
 const BAR = 38;                        // Platz für die Spielerleiste
 function resize() {
   const r = $("stage").getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, maxDpr), key = [r.width, r.height, dpr, mapNo, seats].join();
@@ -1611,9 +1611,36 @@ function leanTower(o) {
 let vignette = null;
 /* coarse: herausgezoomt, Kleinteile wären nur wenige Bildpunkte groß. simple: „Einfache Grafik“, auch aus der Nähe. lean: eins von beiden */
 const COARSE = 20;                     // Bildpunkte je Feld, ohne die Pixeldichte des Bildschirms
-const GFX = { auto: ["Auto", "Wechselt zur einfachen Grafik, wenn das Spiel dauerhaft ruckelt"], einfach: ["Einfach", "Ohne Wetter, Rauch, Tageslicht und Turmbewegungen"], voll: ["Voll", "Immer alle Effekte"] };
+const GFX = { auto: ["Auto", "Wechselt zur einfachen Grafik, wenn das Spiel dauerhaft ruckelt, und zurück, sobald es wieder flüssig läuft"], einfach: ["Einfach", "Ohne Wetter, Rauch, Tageslicht und Turmbewegungen"], voll: ["Voll", "Immer alle Effekte"] };
 let gfx = Object.hasOwn(GFX, store.get("-grafik")) ? store.get("-grafik") : "auto", simple = gfx === "einfach";      // gfx: Wahl des Spielers, simple: gilt gerade
-function cycleGfx() { const k = Object.keys(GFX); gfx = k[(k.indexOf(gfx) + 1) % k.length]; simple = gfx === "einfach"; slow = 0; store.set("-grafik", gfx); ui(true); }
+function cycleGfx() { const k = Object.keys(GFX); gfx = k[(k.indexOf(gfx) + 1) % k.length]; simple = gfx === "einfach"; slow = calm = 0; store.set("-grafik", gfx); ui(true); }
+/* Ruckelt es dauerhaft, sinkt erst stufenweise die Auflösung, dann kommt die einfache Grafik. In „Auto“ geht es in umgekehrter Reihenfolge zurück,
+   eine Stufe nach der anderen. Das ist jedes Mal ein Versuch: Flüssig mit einfacher Grafik heißt nicht, dass auch die volle flüssig läuft. */
+const TOP_DPR = 2, CALM = 10, SETTLE = 3;        // CALM: Sekunden ohne Ruckeln vor dem nächsten Versuch. SETTLE: Schonzeit danach, weil Bilder neu entstehen
+const TRIES = 5, PATIENCE = 300;       // ab so vielen Wechseln nach unten liegen mindestens so viele Sekunden Spielzeit zwischen zwei Wechseln
+let slow = 0, calm = 0, pace = 0.1, settle = 0, since = 0, drops = 0, toldSimple = false;       // pace: geglättete Zeit je Bild, since: Spielzeit seit dem letzten Wechsel
+function tuneGfx(gap) {                  // einmal je Bild, gap: Sekunden seit dem vorigen
+  const dt = Math.min(0.1, gap), busy = painters.some(w => w.jobs.length), top = Math.min(devicePixelRatio || 1, TOP_DPR);
+  if (!busy) settle = Math.max(0, settle - dt);
+  // Dauerhaft unter etwa 35 Bildern pro Sekunde. Lange Lücken sind ein verdecktes Fenster
+  slow = settle ? 0 : gap > 0.028 && gap < 0.5 ? slow + dt : Math.max(0, slow - dt * 2);
+  if (slow > 2) {
+    if (busy) slow = 0;                  // solange Bilder berechnet werden, ruckelt es nur vorübergehend
+    else if (view.dpr > 1) { maxDpr = Math.max(1, view.dpr - 0.5); slow = calm = since = 0; drops++; resize(); }
+    else if (inMenu) slow = 0;
+    else if (gfx === "auto" && !simple) {
+      simple = true; slow = calm = since = 0; drops++;
+      if (!toldSimple) say("Das Spiel ruckelt, deshalb ist jetzt die einfache Grafik an. Läuft es wieder flüssig, kommt die volle zurück. Ändern: Knopf „Grafik“ oben.");
+      toldSimple = true;                 // nur beim ersten Mal, danach genügt die Beschriftung des Knopfs
+    }
+  }
+  // Zurück erst ab etwa 45 Bildern pro Sekunde. Menü, Pause und verdecktes Fenster beweisen nichts und zählen nicht mit
+  if (inMenu || paused || gap >= 0.5) return;
+  pace += (gap - pace) * dt * 2; calm = pace < 1 / 45 ? calm + dt : 0; since += dt;
+  if (gfx !== "auto" || calm < CALM || (drops >= TRIES && since < PATIENCE) || !(simple || view.dpr < top)) return;
+  slow = calm = since = 0; settle = SETTLE;
+  if (simple) simple = false; else { maxDpr = Math.min(TOP_DPR, view.dpr + 0.5); resize(); }
+}
 function draw(now) {
   const coarse = view.b / view.dpr < COARSE, lean = coarse || simple;
   const { s, ox, oy } = view, t = still ? 0 : now / 1000, dt = Math.min(0.1, (now - lastDraw) / 1000), world = () => ctx.setTransform(s, 0, 0, s, ox, oy); lastDraw = now; bakeUntil = performance.now() + 7;
@@ -2272,11 +2299,7 @@ function frame(now) {
   const gap = (now - last) / 1000, dt = Math.min(0.1, gap); last = now;
   if (joined) net.advance(dt, speed);          // im Koop gibt der Server den Takt vor
   else if (!paused && !inMenu) { acc += dt * speed; while (acc >= 1 / 60) { sim.step(); acc -= 1 / 60; if (S.over) { acc = 0; break; } } }
-  // Dauerhaft unter etwa 35 Bildern pro Sekunde: erst die Auflösung stufenweise senken, dann einfache Grafik. Lange Lücken sind ein verdecktes Fenster
-  slow = gap > 0.028 && gap < 0.5 ? slow + dt : Math.max(0, slow - dt * 2);
-  if (slow > 2 && view.dpr > 1) { maxDpr = Math.max(1, view.dpr - 0.5); slow = 0; resize(); }
-  else if (slow > 2 && (inMenu || painters.some(w => w.jobs.length))) slow = 0;       // solange Bilder berechnet werden, ruckelt es nur vorübergehend
-  else if (slow > 2 && gfx === "auto" && !simple) { simple = true; slow = 0; say("Das Spiel ruckelt, deshalb ist jetzt die einfache Grafik an. Ändern: Knopf „Grafik“ oben."); }
+  tuneGfx(gap);
   stepZoom(dt); scrollCam(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
   if (now - lastUi > 120) { lastUi = now; if (mode) refreshPreview(); ui(); }
   requestAnimationFrame(frame);
