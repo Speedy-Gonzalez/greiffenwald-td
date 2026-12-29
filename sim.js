@@ -906,21 +906,30 @@ function createSim(hooks = {}) {
   }
   // Gegner nach Kacheln von 4 × 4 Feldern sortiert, einmal je Takt: Türme müssen dann nicht alle Gegner der Karte prüfen
   const TILE = 4; let tiles = [], tw = 0, th = 0;
+  let minX = 0, maxX = 0, minY = 0, maxY = 0;    // Rechteck um alle lebenden Gegner: Türme abseits davon suchen gar nicht erst
   function sortCreeps() {
-    tw = Math.ceil((W + 1) / TILE); th = Math.ceil((H + 1) / TILE); tiles = new Array(tw * th);
-    S.creeps.forEach((c, i) => { if (c.dead) return; c.no = i; const k = Math.floor((c.y + 0.5) / TILE) * tw + Math.floor((c.x + 0.5) / TILE); (tiles[k] || (tiles[k] = [])).push(c); });
+    tw = Math.ceil((W + 1) / TILE); th = Math.ceil((H + 1) / TILE); tiles = new Array(tw * th); minX = minY = Infinity; maxX = maxY = -Infinity;
+    S.creeps.forEach((c, i) => {
+      if (c.dead) return;
+      c.no = i; minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+      const k = Math.floor((c.y + 0.5) / TILE) * tw + Math.floor((c.x + 0.5) / TILE); (tiles[k] || (tiles[k] = [])).push(c);
+    });
   }
   function pickTarget(t, d, r, not = null) {
+    if (t.x - r > maxX + 1 || t.x + r < minX - 1 || t.y - r > maxY + 1 || t.y + r < minY - 1) return null;   // 1 Feld Spielraum gegen Rundungsfehler
     let best = null, bs = -Infinity;
     const at = (v, n) => Math.max(0, Math.min(n - 1, Math.floor((v + 0.5) / TILE))), x0 = at(t.x - r, tw), x1 = at(t.x + r, tw), y1 = at(t.y + r, th);
-    for (let ty = at(t.y - r, th); ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) for (const c of tiles[ty * tw + tx] || []) {
-      if (c.dead || (c.fly ? !d.air : !d.ground) || (not && not.includes(c))) continue;
-      const far = dist(c.x - t.x, c.y - t.y);
-      if (far > r) continue;
-      let s = t.aim === "strong" ? c.hp : t.aim === "near" ? -far : -remaining(c);
-      if (c.immune && d.atk === "magie") s -= 1e8;
-      if (d.dot && c.dotT > 0.5) s -= 1e7;
-      if (s > bs || (s === bs && c.no < best.no)) { bs = s; best = c; }     // bei Gleichstand der ältere, wie ohne Kacheln
+    for (let ty = at(t.y - r, th); ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      const list = tiles[ty * tw + tx]; if (!list) continue;
+      for (const c of list) {
+        if (c.dead || (c.fly ? !d.air : !d.ground) || (not && not.includes(c))) continue;
+        const far = dist(c.x - t.x, c.y - t.y);
+        if (far > r) continue;
+        let s = t.aim === "strong" ? c.hp : t.aim === "near" ? -far : -remaining(c);
+        if (c.immune && d.atk === "magie") s -= 1e8;
+        if (d.dot && c.dotT > 0.5) s -= 1e7;
+        if (s > bs || (s === bs && c.no < best.no)) { bs = s; best = c; }     // bei Gleichstand der ältere, wie ohne Kacheln
+      }
     }
     return best;
   }
