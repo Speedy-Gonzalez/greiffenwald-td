@@ -200,6 +200,21 @@ async function coop(t, touch = false) {
 }
 const camera = p => p.evaluate(() => ({ ...cam }));
 
+test("Koop: Gäste sehen, warum Tempo und Pause nicht gehen", { skip }, async t => {
+  const page = await open(t, base + "?raum=ZZZZZ"); await page.fill("#iName", "Ben"); await page.click('[data-act="join"]');
+  await page.waitForFunction(() => document.getElementById("merr").textContent !== "");        // im Formular bleibt der Fehler dort
+  assert.equal(await page.textContent("#log"), "");
+  const { a, b } = await coop(t), log = text => b.waitForFunction(text => $("log").textContent.includes(text), text);
+  await b.keyboard.press("g"); await log("Das Tempo bestimmt der Gastgeber.");
+  await b.keyboard.press("p"); await log("Pausieren und fortsetzen kann nur der Gastgeber.");
+  await b.evaluate(() => net.cmd({ c: "build", t: "pfeil", x: 0, y: 0 })); await b.waitForFunction(() => document.querySelectorAll("#log .bad").length === 3);   // abgelehnter Bau
+  assert.equal(await b.isDisabled("#bSpeed"), true); assert.match(await b.getAttribute("#bSpeed", "title"), /Gastgeber/); assert.equal(await a.isDisabled("#bSpeed"), false);
+  assert.deepEqual(a.errors, []); await a.close();                                               // Ben übernimmt
+  await b.waitForFunction(() => !document.getElementById("bSpeed").disabled); assert.equal(await b.getAttribute("#bSpeed", "title"), "");
+  await b.click("#bSpeed"); await b.waitForFunction(() => speed > 1);
+  assert.deepEqual(b.errors, []);
+});
+
 test("Koop: Karte verschieben, zoomen, Übersichtskarte", { skip }, async t => {
   const { a, b } = await coop(t), start = await camera(a);
   assert.ok((await camera(b)).x > start.x, "jeder beginnt im eigenen Gebiet");
