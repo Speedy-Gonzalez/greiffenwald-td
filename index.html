@@ -1887,7 +1887,8 @@ function ui() {
   $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${LAST_WAVE}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
   $("bGfx").textContent = `Grafik: ${GFX[gfx][0]}${gfx === "auto" && simple ? " (einfach)" : ""}`; $("bGfx").title = GFX[gfx][1];
-  $("bPause").disabled = joined && !isHost(); $("bPause").title = $("bPause").disabled ? "Pausieren und fortsetzen kann nur der Gastgeber" : "";
+  const guest = joined && !isHost(); $("bPause").disabled = $("bSpeed").disabled = guest;
+  $("bPause").title = guest ? "Pausieren und fortsetzen kann nur der Gastgeber" : ""; $("bSpeed").title = guest ? "Das Tempo bestimmt der Gastgeber" : "";
   $("next").title = joined ? "Die Welle kommt früher, sobald die Mehrheit bereit ist" : "";
   const items = [];
   for (let n = S.wave + 1; n <= S.wave + 4 && (S.endless || n <= LAST_WAVE); n++) {
@@ -1969,7 +1970,7 @@ const net = createNet(sim, {
     else sel = same || null;
     if (S.over) resultMenu(); else if (menuView === "result") closeMenu();
   },
-  err(d) { const text = typeof d === "string" ? d : d.text; if ($("merr")) $("merr").textContent = text; else fail(text); pending = []; },
+  err(d) { const text = typeof d === "string" ? d : d.text; if (inMenu && $("merr")) $("merr").textContent = text; else fail(text); pending = []; },
   note(d) { say(d.text); },
   cur(d) { cursors[d.p] = d.t ? d : null; },
   ping(d) { pings.push({ x: d.x, y: d.y, p: d.p, t: performance.now() }); pings = pings.slice(-12); sound.play("ping"); },
