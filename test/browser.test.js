@@ -21,8 +21,8 @@ test.before(async () => {
 test.after(async () => { if (browser) await browser.close(); if (app) await app.close(); });
 
 // Jedes Fenster hat eigenen Speicher; Fehler der Seite sammelt page.errors
-async function open(t, url, hasTouch = false) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, hasTouch }); t.after(() => ctx.close());
+async function open(t, url, hasTouch = false, deviceScaleFactor = 1) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, hasTouch, deviceScaleFactor }); t.after(() => ctx.close());
   const page = await ctx.newPage(); page.setDefaultTimeout(20000); page.errors = [];
   page.on("pageerror", e => page.errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") page.errors.push(m.text()); });
@@ -472,6 +472,59 @@ test("Grafik: umschalten, merken, bei Ruckeln selbst vereinfachen", { skip }, as
   await page.click("#bGfx"); assert.equal(await label(), "Grafik: Voll");
   await idle(); await stutter(); await page.evaluate(() => new Promise(r => { let n = 0; const f = () => ++n < 5 ? requestAnimationFrame(f) : r(); f(); })); assert.equal(await page.evaluate(() => simple), false);
   assert.deepEqual(page.errors, []);
+});
+
+// Hält die Schleife der Seite an und füttert die Automatik mit erfundenen Bildzeiten, damit das Tempo des Rechners keine Rolle spielt.
+// run(Sekunden, Bilder pro Sekunde) liefert danach [einfache Grafik, Auflösung, Wechsel nach unten]
+async function fakeFrames(page) {
+  await page.evaluate(() => new Promise(r => { const raf = requestAnimationFrame; window.requestAnimationFrame = f => f === frame ? (r(), 0) : raf(f); }));
+  const idle = () => page.waitForFunction(() => !waiting.length && !painters.some(w => w.jobs.length)); await idle();
+  await page.evaluate(() => { slow = calm = settle = since = drops = 0; maxDpr = TOP_DPR; simple = false; resize(); });
+  return async (seconds, fps) => { await idle(); return page.evaluate(([n, gap]) => { for (let i = 0; i < n; i++) tuneGfx(gap); ui(true); return [simple, view.dpr, drops]; }, [Math.round(seconds * fps), 1 / fps]); };
+}
+
+test("Grafik: Auto kehrt stufenweise zurück, wenn es wieder flüssig läuft", { skip }, async t => {
+  const page = await open(t, base, false, 2); await page.click('[data-diff="normal"]'); await page.evaluate(() => { gfx = "auto"; });
+  const run = await fakeFrames(page), label = () => page.textContent("#bGfx");
+  assert.deepEqual(await run(2.5, 20), [false, 1.5, 1]); assert.deepEqual(await run(2.5, 20), [false, 1, 2]); assert.deepEqual(await run(2.5, 20), [true, 1, 3]);
+  assert.equal(await label(), "Grafik: Auto (einfach)");
+
+  // Kurze gute Phasen zwischen dem Ruckeln und Bildraten knapp über der unteren Grenze genügen nicht
+  for (let i = 0; i < 4; i++) { assert.equal((await run(8, 60))[0], true); assert.equal((await run(1, 20))[0], true); }
+  assert.equal((await run(60, 40))[0], true);
+  // Menü, Pause und verdecktes Fenster zählen nicht mit
+  await page.evaluate(() => { calm = 0; paused = true; }); await run(60, 60); await page.evaluate(() => { paused = false; inMenu = true; }); await run(60, 60); await page.evaluate(() => { inMenu = false; }); await run(60, 1);
+  assert.deepEqual(await page.evaluate(() => [simple, calm]), [true, 0]);
+
+  // Erst die volle Grafik, dann die Auflösung, immer nur eine Stufe; ein einzelnes langsames Bild stört nicht
+  await run(6, 60); await run(0.05, 20);
+  assert.deepEqual(await run(7, 60), [false, 1, 3]); assert.equal(await label(), "Grafik: Auto");
+  assert.deepEqual(await run(8, 60), [false, 1.5, 3]); assert.deepEqual(await run(11, 60), [false, 2, 3]); assert.deepEqual(await run(60, 60), [false, 2, 3]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Grafik: Auto wartet nach vielen Fehlversuchen Minuten, Neuberechnen der Bilder ist kein Fehlversuch", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); await page.evaluate(() => { gfx = "auto"; });
+  const run = await fakeFrames(page), lines = () => page.evaluate(() => logLines.filter(l => /einfache Grafik/.test(l.text)).length);
+  assert.deepEqual(await run(2.5, 20), [true, 1, 1]); assert.equal(await lines(), 1);
+  assert.deepEqual(await run(13, 60), [false, 1, 1]);
+  assert.deepEqual(await run(2.5, 20), [false, 1, 1], "Ruckeln direkt nach dem Wechsel");
+  // Solange die Maler arbeiten, zählt Ruckeln gar nicht
+  assert.deepEqual(await page.evaluate(() => { const [w] = painters; if (w) w.jobs.push({}); for (let i = 0; w && i < 200; i++) tuneGfx(0.05); if (w) w.jobs.pop(); slow = 0; return [simple, drops]; }), [false, 1]);
+  for (let n = 2; n <= 5; n++) { assert.deepEqual(await run(6, 20), [true, 1, n]); if (n < 5) assert.deepEqual(await run(13, 60), [false, 1, n]); }
+  assert.equal(await lines(), 1, "die Meldung kommt nur einmal");
+  assert.deepEqual(await run(200, 60), [true, 1, 5]); assert.deepEqual(await run(110, 60), [false, 1, 5]);
+  assert.deepEqual(await run(6, 20), [true, 1, 6]); assert.deepEqual(await run(200, 60), [true, 1, 6]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Grafik: „Einfach“ und „Voll“ bleiben fest", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); const run = await fakeFrames(page);
+  await page.evaluate(() => { gfx = "auto"; cycleGfx(); }); assert.equal(await page.textContent("#bGfx"), "Grafik: Einfach");
+  assert.deepEqual(await run(400, 60), [true, 1, 0]);
+  await page.click("#bGfx"); assert.equal(await page.textContent("#bGfx"), "Grafik: Voll"); assert.deepEqual(await run(30, 20), [false, 1, 0]);
+  await page.click("#bGfx"); assert.deepEqual(await run(1, 20), [false, 1, 0], "das Ruckeln von vorher zählt nicht mehr");
+  assert.match(await page.getAttribute("#bGfx", "title"), /zurück/); assert.deepEqual(page.errors, []);
 });
 
 test("Koop: Ringe folgen Stufe und Besitzer, auch herausgezoomt", { skip }, async t => {
