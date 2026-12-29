@@ -1987,6 +1987,7 @@ function chooseDiff(b) {
 }
 function disarm(b) { delete b.dataset.sure; b.querySelector("small").textContent = DIFFS[b.dataset.diff].note; }
 const diffButtons = () => Object.entries(DIFFS).map(([k, d]) => `<button type="button" data-diff="${k}">${d.name}<small>${d.note}</small></button>`).join("");
+const newGame = () => `<p style="margin:14px 0 0">Neues Spiel:</p><div class="row" style="margin-top:6px">${diffButtons()}</div>`;   // gibt es schon ein Spiel, sähen die Knöpfe sonst wie dessen Einstellung aus
 function mainMenu() {
   const s = savedGame(), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), running = started && !S.over;
   openMenu(`<h1>Greiffenwald-TD</h1>
@@ -1994,7 +1995,7 @@ function mainMenu() {
     <p>Achte auf den Rüstungstyp der nächsten Welle. Übriges Gold bringt nach jeder Welle 5% Zinsen, Bosse lassen Holz für die stärksten Ausbauten fallen.</p>
     ${top.length ? `<p class="gold">Bestleistung: ${top.map(k => `${DIFFS[k].name} Welle ${+best[k]}`).join(" · ")}</p>` : ""}
     ${running ? `<div class="row"><button type="button" class="main" data-act="resume">Weiterspielen</button></div>` : s ? `<div class="row"><button type="button" class="main" data-act="load">Spiel fortsetzen<small>${DIFFS[s.diff].name}, nach Welle ${+s.wave}, ${+s.lives} Leben</small></button></div>` : ""}
-    <div class="row">${diffButtons()}</div>
+    ${running || s ? newGame() : `<div class="row">${diffButtons()}</div>`}
     <div class="row"><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
@@ -2009,7 +2010,7 @@ function finish(won) {
   openMenu(`<h1>${won ? "Sieg!" : "Das Tor ist gefallen"}</h1>
     <p>${won ? `Der Greiffenkönig ist geschlagen, das Tor steht mit ${S.lives} Leben.` : `Du hast ${reached} ${reached === 1 ? "Welle" : "Wellen"} überstanden.`} ${S.kills} Gegner besiegt.</p>
     ${won ? `<div class="row"><button type="button" class="main" data-act="endless">Endlos weiterspielen<small>Die Wellen werden immer stärker</small></button></div>` : ""}
-    <p style="margin:14px 0 0">Neues Spiel:</p><div class="row" style="margin-top:6px">${diffButtons()}</div>`);
+    ${newGame()}`);
 }
 
 /* ---- Gemeinsam spielen ---- */
