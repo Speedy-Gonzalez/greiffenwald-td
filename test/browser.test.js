@@ -188,6 +188,21 @@ test("Spielstand von der alten Karte lässt sich im Menü fortsetzen", { skip },
   assert.deepEqual(page.errors, []);
 });
 
+test("Menü: „Neues Spiel:“ steht über den Schwierigkeiten, sobald es ein Spiel gibt", { skip }, async t => {
+  const page = await open(t, base), hard = page.locator('[data-diff="schwer"]');
+  const above = () => page.evaluate(() => document.querySelector("[data-diff]").closest(".row").previousElementSibling.textContent.trim());
+  const asks = async () => {               // der erste Klick fragt nur nach, das Spiel bleibt
+    await hard.click(); assert.match(await hard.textContent(), /Noch einmal klicken/); assert.ok(await page.isVisible("#menu"));
+  };
+  assert.doesNotMatch(await page.textContent("#sheet"), /Neues Spiel:/, "ohne Spiel keine Überschrift");
+  await page.click('[data-diff="normal"]'); await build(page, "Q", "pfeil");
+  await page.click("#bMenu"); assert.equal(await above(), "Neues Spiel:", "laufendes Spiel"); await asks();
+  assert.deepEqual(await page.evaluate(() => [S.diff, S.towers.length]), ["normal", 1]);
+  await page.reload(); await page.waitForSelector('[data-act="load"]'); assert.equal(await above(), "Neues Spiel:", "gespeichertes Spiel"); await asks();
+  await hard.click(); assert.ok(await page.isHidden("#menu")); assert.equal(await page.evaluate(() => S.diff), "schwer");
+  assert.deepEqual(page.errors, []);
+});
+
 test("Ohne Server: index.html direkt geöffnet", { skip }, async t => {
   const page = await open(t, pathToFileURL(path.join(__dirname, "../index.html")).href);
   await page.click('[data-act="coop"]');
