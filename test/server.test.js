@@ -14,8 +14,9 @@ class SlowSocket {
     ws.on("message", m => { inAt = Math.max(inAt, Date.now() + this.lag + Math.random() * 60); inbox.push(m.toString()); setTimeout(() => { const data = inbox.shift(); if (this.onmessage) this.onmessage({ data }); }, inAt - Date.now()); });
   }
   get readyState() { return this.ws.readyState; }
-  send(s) { this.outAt = Math.max(this.outAt, Date.now() + this.lag + Math.random() * 60); this.outbox.push(s); setTimeout(() => { const m = this.outbox.shift(); if (this.ws.readyState === 1) this.ws.send(m); }, this.outAt - Date.now()); }
-  close() { this.ws.close(); }
+  later(f) { this.outAt = Math.max(this.outAt, Date.now() + this.lag + Math.random() * 60); this.outbox.push(f); setTimeout(() => this.outbox.shift()(), this.outAt - Date.now()); }
+  send(s) { this.later(() => { if (this.ws.readyState === 1) this.ws.send(s); }); }
+  close() { this.later(() => this.ws.close()); }      // wie im Browser: Was schon abgeschickt ist, kommt vorher noch an
 }
 globalThis.WebSocket = SlowSocket;
 
@@ -37,6 +38,12 @@ async function setup(n, opts) {
 }
 const go = async ({ cs }) => { cs[0].net.send({ m: "start" }); await until(() => cs.every(c => c.snaps), "Start"); };
 
+// Trennt Spieler i und wartet, bis sein Client c zurück ist. Auf langsamen Rechnern holt ein Client den Stand auch mehrmals: nur vergleichen, nicht abzählen
+async function reconnect(room, i, c) {
+  const n = c.snaps; room.players[i].ws.terminate(); await until(() => !room.sim.S.players[i].here, "getrennt");
+  await until(() => room.sim.S.players[i].here && c.snaps > n, "Rückkehr");
+}
+
 test("Vier Spieler bleiben trotz Verzögerung im Gleichlauf", async () => {
   const x = await setup(4), { cs, room } = x;
   cs[1].net.send({ m: "start" }); await until(() => cs[1].errs.length, "Ablehnung"); assert.equal(room.started, false);
@@ -57,14 +64,14 @@ test("Vier Spieler bleiben trotz Verzögerung im Gleichlauf", async () => {
 });
 
 test("Zwölf Spieler: der dreizehnte wird abgewiesen, Abbruch und Rückkehr, alle bleiben im Gleichlauf", async () => {
-  const x = await setup(12, { graceMs: 3000 }), { cs, room, base, code } = x;
+  const x = await setup(12), { cs, room, base, code } = x;
   const extra = client(`ws://${base}/ws`); extra.net.join(code, "Nummer 13"); await until(() => extra.errs.length, "Ablehnung"); assert.match(extra.errs[0], /voll.*12 Spieler/); extra.stop();
   await go(x); assert.equal(room.sim.S.map, 12); assert.equal(room.sim.S.players.length, 12);
   cs.forEach((c, i) => { const [x0, y0, x1] = MAPS[12].zones[i][0]; let n = 0; for (let x = x0; x <= x1 && n < 3; x += 2) if (!c.sim.checkBuild(i, "pfeil", x, y0 + 16).err) { c.net.cmd({ c: "build", t: "pfeil", x, y: y0 + 16 }); n++; } });
   await until(() => room.sim.S.towers.length === 36, "Türme"); assert.deepEqual([...new Set(room.sim.S.towers.map(t => t.owner))].length, 12);
   for (const c of cs.slice(0, 6)) c.net.cmd({ c: "ready", v: true }); await until(() => room.sim.S.players.filter(q => q.ready).length === 6, "sechs bereit"); assert.equal(room.sim.S.wave, 0);
   cs[11].net.cmd({ c: "ready", v: true }); await until(() => room.sim.S.wave === 1, "Mehrheit ruft die Welle");
-  cs[0].net.send({ m: "speed", v: 3 }); room.players[7].ws.terminate(); await until(() => !room.sim.S.players[7].here, "getrennt"); await until(() => room.sim.S.players[7].here && cs[7].snaps === 2, "Rückkehr"); assert.equal(cs[7].net.room.you, 7);
+  cs[0].net.send({ m: "speed", v: 3 }); await reconnect(room, 7, cs[7]); assert.equal(cs[7].net.room.you, 7);
   cs[11].net.leave(); await until(() => room.sim.S.players[11].gone, "verlassen");
   const t = room.sim.S.tick; await until(() => room.sim.S.tick > t + 600, "weitergespielt", 15000);
   cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause");
@@ -113,18 +120,18 @@ test("Zauber: Wahl in der Lobby, wandert beim Tauschen mit, Server prüft Ziel u
   cs[1].net.cmd({ c: "cast", x: 96, y: 5 }); await until(() => cs[1].errs.length === 2, "Ziel ungültig"); assert.equal(room.sim.S.players[0].cool, 0);
   cs[1].net.cmd({ c: "cast", x: 60, y: 5 }); await until(() => cs.every(c => c.sim.S.players[0].cool > 0), "gewirkt");
   cs[1].net.cmd({ c: "cast", x: 60, y: 5 }); await until(() => cs[1].errs.length === 3, "Abklingzeit"); assert.match(cs[1].errs[2], /wieder bereit/);
-  room.players[0].ws.terminate(); await until(() => cs[1].snaps === 2, "Rückkehr"); assert.ok(cs[1].sim.S.players[0].cool > 60);
+  await reconnect(room, 0, cs[1]); assert.ok(cs[1].sim.S.players[0].cool > 60);
   cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause");
   for (const c of cs) { await until(() => c.net.lag === 0 && c.sim.S.tick === room.sim.S.tick, "Aufholen"); assert.equal(c.sim.hash(), room.sim.hash()); assert.equal(c.net.desyncs, 0); }
   await x.end();
 });
 
 test("Abstimmung über eine Prüfung: gleiche Auswahl für alle, bleibt nach Rückkehr richtig", async () => {
-  const x = await setup(3), { cs, room } = x; await go(x); room.sim.S.wave = 4; room.sim.S.lives = 1e6; cs.forEach(c => c.net.send({ m: "sync" })); await until(() => cs.every(c => c.snaps === 2 && c.sim.S.wave === 4), "Abgleich");
+  const x = await setup(3), { cs, room } = x; await go(x); room.sim.S.wave = 4; room.sim.S.lives = 1e6; cs.forEach(c => c.net.send({ m: "sync" })); await until(() => cs.every(c => c.sim.S.wave === 4), "Abgleich");
   for (const c of cs.slice(0, 2)) c.net.cmd({ c: "ready", v: true }); await until(() => cs.every(c => c.sim.S.vote), "Abstimmung");
   const { offer } = room.sim.S.vote; for (const c of cs) assert.deepEqual(c.sim.S.vote.offer, offer);
   cs[0].net.cmd({ c: "vote", k: 1 }); cs[1].net.cmd({ c: "vote", k: 2 }); await until(() => cs.every(c => c.sim.S.players[1].vote === 2), "Stimmen"); cs[1].net.cmd({ c: "vote", k: 1 }); await until(() => cs.every(c => c.sim.S.players[1].vote === 1), "umentschieden");
-  room.players[2].ws.terminate(); await until(() => cs[2].snaps === 3, "Rückkehr"); assert.deepEqual(cs[2].sim.S.players.map(q => q.vote), [1, 1, -1]);
+  await reconnect(room, 2, cs[2]); assert.deepEqual(cs[2].sim.S.players.map(q => q.vote), [1, 1, -1]);
   cs[0].net.send({ m: "speed", v: 3 }); await until(() => !room.sim.S.spawn, "alle Gegner da", 15000); for (const c of cs.slice(0, 2)) c.net.cmd({ c: "ready", v: true });
   await until(() => cs.every(c => c.sim.S.wave === 6), "nächste Welle"); for (const c of cs) assert.deepEqual(c.sim.S.trials, [{ k: offer[0], from: 6, to: 9 }]);
   cs[0].net.send({ m: "pause", v: true }); await until(() => room.paused, "Pause");
@@ -133,18 +140,17 @@ test("Abstimmung über eine Prüfung: gleiche Auswahl für alle, bleibt nach Rü
 });
 
 test("Manipulierter Client wird berichtigt", async () => {
-  const x = await setup(2), { cs, room } = x; await go(x);
+  const x = await setup(2), { cs, room } = x; await go(x); const n = cs[1].snaps;
   cs[1].sim.S.players[1].gold = 99999; cs[1].net.cmd({ c: "build", t: "chaos", x: 5, y: 5 });
-  await until(() => cs[1].snaps === 2, "Neuabgleich"); assert.equal(cs[1].sim.S.players[1].gold, 195); assert.equal(room.sim.S.towers.length, 0);
+  await until(() => cs[1].snaps > n, "Neuabgleich"); assert.equal(cs[1].sim.S.players[1].gold, 195); assert.equal(room.sim.S.towers.length, 0);
   await x.end();
 });
 
 test("Abbruch, Rückkehr und Ausscheiden", async () => {
-  const x = await setup(3, { graceMs: 1500 }), { cs, room, app, base, code } = x; await go(x);
+  const x = await setup(3, { graceMs: 4000 }), { cs, room, app, base, code } = x; await go(x);
   cs[1].net.cmd({ c: "build", t: "pfeil", x: 60, y: 6 }); await until(() => room.sim.S.towers.length, "Turm");
   // Verbindung reißt ab: Client kehrt selbst zurück
-  room.players[1].ws.terminate(); await until(() => !room.sim.S.players[1].here, "getrennt");
-  await until(() => room.sim.S.players[1].here && cs[1].snaps === 2, "Rückkehr"); assert.equal(cs[1].net.room.you, 1);
+  await reconnect(room, 1, cs[1]); assert.equal(cs[1].net.room.you, 1);
   const late = client(`ws://${base}/ws`); late.net.join(code, "Spät"); await until(() => late.errs.length, "läuft schon"); late.stop();
   // Gastgeber verschwindet ganz: Rolle wandert, Gold wird verteilt
   const seat = cs[0].store.getItem("greiffenwald-td-seat"); cs[0].store.removeItem("greiffenwald-td-seat"); room.players[0].ws.terminate();

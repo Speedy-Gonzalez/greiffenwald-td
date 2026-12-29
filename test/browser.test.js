@@ -730,7 +730,7 @@ for (const rate of [44100, 48000, 96000]) test(`Ton läuft bei ${rate} Hz Ausgab
   await page.addInitScript(rate => { const Real = AudioContext; window.AudioContext = class extends Real { constructor(o) { super({ sampleRate: rate, ...o }); } }; }, rate);
   await page.goto(base); await page.click("#mSound");
   await page.waitForFunction(() => sound.running && sound.playing, null, { timeout: 5000 });
-  assert.equal(await page.textContent("#mSound"), "Ton an (M)"); assert.deepEqual(warnings, []);
+  await page.waitForFunction(() => $("mSound").textContent === "Ton an (M)", null, { timeout: 5000 }); assert.deepEqual(warnings, []);      // die Beschriftung folgt erst beim nächsten Auffrischen der Leiste
 });
 
 });
