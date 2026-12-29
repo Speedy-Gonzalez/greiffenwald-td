@@ -17,4 +17,4 @@ Spielregeln, Aufbau und Befehle stehen in der `README.md`. Hier steht, wie wir a
 
 ## Leitplanken
 10. **Neue Abhängigkeiten nur nach Rücksprache.** Zur Laufzeit gibt es nur `ws`. Das Spiel muss ohne Internet laufen, also nichts von fremden Servern nachladen. Grafik und Sound entstehen im Code, ohne Bild- und Audiodateien.
-11. **Sprache und Zielgerät.** Issues auf Englisch; Commits, README, Kommentare und Spieltexte auf Deutsch. Optimiert wird für Desktop und Laptop, nicht fürs Smartphone.
+11. **Sprache und Zielgerät.** Auf Englisch: Issues, PRs (Titel, Beschreibung, Kommentare), Commit- und Merge-Nachrichten, Branchnamen. README, Kommentare im Code und Spieltexte auf Deutsch. Optimiert wird für Desktop und Laptop, nicht fürs Smartphone.
