@@ -1250,10 +1250,21 @@ function aimPointer() {                  // nach einer Kamerabewegung zeigt die 
   const { x, y, c } = cellAt(pointer); if (drag) { drag.x1 = x; drag.y1 = y; }
   if (c[0] !== hover[0] || c[1] !== hover[1]) { hover = c; refreshPreview(); sendCursor(); }
 }
-function scrollKeys(dt) {
-  if (!big() || inMenu || !keysDown.size) return;
-  const v = 1100 * view.dpr / view.s * dt, on = k => +keysDown.has(k);
-  moveCam(cam.x + (on("ArrowRight") - on("ArrowLeft")) * v, cam.y + (on("ArrowDown") - on("ArrowUp")) * v);
+const EDGE = 24, EDGE_WAIT = 0.15;       // Breite des Rands in Bildpunkten; Wartezeit in Sekunden, damit der Weg zu Leiste und Konsole die Karte nicht verschiebt
+let edgeTime = 0;
+function edgeDir() {                     // Richtung, in die der Mauszeiger am Rand des Spielfelds schiebt
+  if (!pointer || !pointer.mouse || !hover || pan) return null;
+  const { clientX: x, clientY: y } = pointer, inside = r => x >= r.left && x < r.right && y >= r.top && y < r.bottom, r = cv.getBoundingClientRect();
+  const dx = (x >= r.right - EDGE) - (x < r.left + EDGE), dy = (y >= r.bottom - EDGE) - (y < r.top + EDGE);
+  // Leiste und Zauber lassen den Zeiger neben ihren Knöpfen zum Spielfeld durch, deshalb hier eigens prüfen
+  return (dx || dy) && inside(r) && !["players", "dock"].some(i => inside($(i).getBoundingClientRect())) ? [dx, dy] : null;
+}
+function scrollCam(dt) {                 // Pfeiltasten und Bildschirmrand, zusammen nicht schneller als eins allein
+  if (!big() || inMenu) { edgeTime = 0; return; }
+  const edge = edgeDir(); edgeTime = edge ? edgeTime + dt : 0;
+  const [ex, ey] = edge && edgeTime > EDGE_WAIT ? edge : [0, 0], on = k => +keysDown.has(k), one = v => Math.max(-1, Math.min(1, v));
+  const dx = one(on("ArrowRight") - on("ArrowLeft") + ex), dy = one(on("ArrowDown") - on("ArrowUp") + ey), v = 1100 * view.dpr / view.s * dt;
+  if (dx || dy) moveCam(cam.x + dx * v, cam.y + dy * v);
 }
 // Gelände einmal für die ganze Karte: sofort grob, dann fein aus dem Hintergrund-Thread
 function paintBigMap() {
@@ -1773,7 +1784,7 @@ let bannerT = 0;
 function banner(a, b) { const e = $("banner"), sm = document.createElement("small"); sm.textContent = b; e.replaceChildren(a, sm); e.classList.add("on"); clearTimeout(bannerT); bannerT = setTimeout(() => e.classList.remove("on"), 3500); }
 function fail(err) { if (err) { say(err, "bad"); sound.play("fail"); } return !err; }
 
-/* ---- Mehrere Türme: mit gedrückter linker Maustaste einen Rahmen aufziehen ---- */
+/* ---- Mehrere Türme: mit gedrückter linker Maustaste einen Rahmen aufziehen, auf großen Karten mit Umschalt ---- */
 function mark(list) { armed = null; group = list.length > 1 ? list : []; sel = list.length === 1 ? list[0] : null; }
 const dragRect = () => [Math.min(drag.x, drag.x1), Math.min(drag.y, drag.y1), Math.max(drag.x, drag.x1), Math.max(drag.y, drag.y1)];
 function endDrag() {
@@ -1949,7 +1960,7 @@ function renderInfo() {
       const { escort, trial } = next, best = Object.keys(VERSUS).filter(a => a !== "chaos" && VERSUS[a][c.armor] > 1 && !(c.immune && a === "magie") && !(c.fly && a === "belag")).map(a => ATTACK[a]);
       h = `<h2>${S.timer !== null ? "Als Nächstes" : "Danach"}: ${c.name}</h2>` + row("Eigenschaften", traits(c).join(", ")) + row("Leben je Gegner", fmt(c.hp)) + (trial ? row("Prüfung", `<b class="gold">${TRIALS[trial].name}</b> ${S.vote ? "liegt vorn" : ""} (${TRIALS[trial].bad})`) : "") + (mapNo > 1 ? row("Deine Portale", `${c.boss ? 1 : Math.round(c.count * c.many)}× ${c.name} und ${Math.max(1, Math.round(escort.count * SIDE * escort.many))}× ${escort.name} <span class="k">(${traits(escort).join(", ")})</span>`) : "") +
         row("Empfindlich gegen", best.length ? `<span class="good">${best.join(", ")}</span>` : c.armor === "held" ? "Normal und Chaos" : "Normal, Chaos") +
-        `<p>${S.towers.length < 6 ? "Türme sind Mauern: Verlängere mit ihnen den gepunkteten Weg. Flieger ignorieren das Labyrinth." : "Klicke auf Türme oder Gegner, um ihre Werte zu sehen. Mit gedrückter Maustaste markierst du mehrere Türme, mit Doppelklick alle eigenen derselben Art."}</p>`;
+        `<p>${S.towers.length < 6 ? "Türme sind Mauern: Verlängere mit ihnen den gepunkteten Weg. Flieger ignorieren das Labyrinth." : `Klicke auf Türme oder Gegner, um ihre Werte zu sehen. ${big() ? "Mit Umschalt und gedrückter linker Maustaste" : "Mit gedrückter Maustaste"} markierst du mehrere Türme, mit Doppelklick alle eigenen derselben Art.`}</p>`;
     }
   }
   $("stats").innerHTML = h;   // feste Spieltexte und Zahlen, Spielernamen nur über esc()
@@ -2043,7 +2054,7 @@ const net = createNet(sim, {
   snap() {
     S = sim.S; started = false; syncMap();
     const same = sel && (isTower(sel) ? S.towers : S.creeps).find(o => o.id === sel.id);
-    if (!joined) { joined = true; cursors = []; pings = []; begin(); if (!S.tick) say(mapNo === 1 ? "45 Sekunden Bauzeit. Wähle unten einen Turm." : "Deine Gegner kommen aus zwei Portalen. Rund ums Tor dürfen alle bauen. Pfeiltasten verschieben die Karte, das Mausrad zoomt."); }
+    if (!joined) { joined = true; cursors = []; pings = []; begin(); if (!S.tick) { say(mapNo === 1 ? "45 Sekunden Bauzeit. Wähle unten einen Turm." : "Deine Gegner kommen aus zwei Portalen. Rund ums Tor dürfen alle bauen."); if (big()) say("Die Karte verschiebst du mit gedrückter linker Maustaste, am Bildschirmrand oder mit den Pfeiltasten, das Mausrad zoomt."); } }
     else if (group.length) mark(S.towers.filter(t => group.some(o => o.id === t.id)));
     else sel = same || null;
     if (S.over) resultMenu(); else if (menuView === "result") closeMenu();
@@ -2146,11 +2157,15 @@ function cellAt(e) {
   const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) * view.dpr - view.ox) / view.s, y = ((e.clientY - r.top) * view.dpr - view.oy) / view.s;
   return { x, y, c: [Math.round(x), Math.round(y)] };
 }
+// Auf großen Karten verschiebt Ziehen mit linker oder mittlerer Taste. Ein Klick gilt dort deshalb erst beim Loslassen, und zwar für die Stelle, an der gedrückt wurde
+const aimAt = e => { pointer = { clientX: e.clientX, clientY: e.clientY, mouse: e.pointerType !== "touch" }; }, task = () => mode || casting;
+let dragged = false;                   // die letzte Mausbewegung mit gedrückter Taste hat die Karte verschoben
 cv.onpointermove = e => {
-  pointer = { clientX: e.clientX, clientY: e.clientY };
+  aimAt(e);
   if (touches.has(e.pointerId)) return touchMove(e);
-  if (pan) {                             // mit rechter oder mittlerer Taste verschieben
-    const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) > 5) pan.moved = true;
+  if (pan && (inMenu || !(e.buttons & (pan.button ? 4 : 1)))) pan = null;      // Menü offen, oder losgelassen, während eine andere Taste noch gedrückt ist
+  if (pan) {
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) > 5) pan.moved = dragged = true;
     if (pan.moved) { pan.x = e.clientX; pan.y = e.clientY; moveCam(cam.x - dx * view.dpr / view.s, cam.y - dy * view.dpr / view.s); }
     return;
   }
@@ -2159,18 +2174,22 @@ cv.onpointermove = e => {
   if (!hover || c[0] !== hover[0] || c[1] !== hover[1]) { hover = c; refreshPreview(); sendCursor(); } };
 cv.onpointerleave = () => { hover = null; preview = null; sendCursor(); };
 const cancel = () => { sel = null; setMode(null); };
-cv.oncontextmenu = e => { e.preventDefault(); if (!big()) cancel(); };       // auf großen Karten entscheidet erst das Loslassen
+cv.oncontextmenu = e => { e.preventDefault(); if (!touches.size) cancel(); };       // langes Drücken mit dem Finger bricht auf großen Karten nichts ab
 cv.onpointerup = e => {
   if (touches.has(e.pointerId)) return touchEnd(e);
-  if (pan && e.button === pan.button) { if (!pan.moved && pan.button === 2) cancel(); pan = null; return; }
+  if (pan) {                             // hat eine Taste inzwischen Bauen oder Zielwahl geändert, gilt der Klick nicht mehr
+    const p = pan; pan = null;
+    if (!p.moved && !p.button && !e.button && !inMenu && p.task === task()) press({ clientX: p.x, clientY: p.y });
+    return;
+  }
   if (drag && drag.on && !inMenu) endDrag(); drag = null; };
 cv.onpointercancel = e => { touches.delete(e.pointerId); drag = pan = null; };
 cv.onpointerdown = e => {
   if (inMenu) return;
-  pointer = { clientX: e.clientX, clientY: e.clientY };
+  aimAt(e); dragged = false;
   if (big() && e.pointerType === "touch") { touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: touches.size > 0 }); cv.setPointerCapture(e.pointerId); pinch = 0; return; }
-  if (big() && e.button) { e.preventDefault(); drag = null; pan = { button: e.button, x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); return; }
-  if (!e.button) press(e);
+  if (big() && (e.button === 1 || (!e.button && (task() || !e.shiftKey)))) { if (e.button) e.preventDefault(); drag = null; pan = { button: e.button, x: e.clientX, y: e.clientY, moved: false, task: task() }; cv.setPointerCapture(e.pointerId); return; }
+  if (!e.button) press(e, e.pointerType !== "touch");
 };
 cv.addEventListener("wheel", e => {
   if (!big() || inMenu) return;
@@ -2189,13 +2208,13 @@ function touchMove(e) {
   if (!pinch) pinch = d; else if (d > pinch * 1.25 || d < pinch / 1.25) { zoomCam(d > pinch ? 1 : -1, ((a.x + b.x) / 2 - r.left) * view.dpr, ((a.y + b.y) / 2 - r.top) * view.dpr); pinch = d; }
 }
 function touchEnd(e) { const f = touches.get(e.pointerId); touches.delete(e.pointerId); pinch = 0; if (!f.moved && !inMenu) press(e); }
-function press(e) {                      // Klick oder Antippen
+function press(e, frame = false) {       // Klick oder Antippen. frame: Ziehen spannt danach den Auswahlrahmen auf
   const { x, y, c } = cellAt(e), tower = c[0] >= 0 && c[1] >= 0 && c[0] < W && c[1] < H && S.grid[id(c[0], c[1])] || null; hover = c;
   if (casting) return castAt(c);
   // Eigener Turm im Baumodus: auswählen. Nicht bei Türmen auf Palisaden und nicht beim zweiten Klick eines Doppelklicks auf das eben bebaute Feld
   if (mode && myTower(tower) && (tower.type !== "wall" || mode === "wall") && performance.now() - (tower.born || -1e9) > 400) { sel = tower; return setMode(null); }
   if (mode) { fail(placeTower(mode, c[0], c[1])); refreshPreview(); ui(true); return; }
-  if (e.pointerType !== "touch") { drag = { x, y, x1: x, y1: y, on: false }; cv.setPointerCapture(e.pointerId); }
+  if (frame) { drag = { x, y, x1: x, y1: y, on: false }; cv.setPointerCapture(e.pointerId); }
   mark([]);
   let best = null, bd = tower ? 0.25 : 0.6;                                // auf einem Turm zählt nur ein direkter Treffer
   for (const k of S.creeps) { const d = Math.hypot(k.x - x, k.y - (k.fly ? 0.5 : 0.1) - y) / (k.boss ? 1.8 : 1); if (d < bd) { bd = d; best = k; } }
@@ -2208,9 +2227,9 @@ $("mini").onpointerdown = $("mini").onpointermove = e => {
   if (e.type === "pointerdown") $("mini").setPointerCapture(e.pointerId);
   const r = $("mini").getBoundingClientRect(); moveCam((e.clientX - r.left) / r.width * W - 0.5, (e.clientY - r.top) / r.height * H - 0.5);
 };
-addEventListener("keyup", e => keysDown.delete(e.key)); addEventListener("blur", () => keysDown.clear());
+addEventListener("keyup", e => keysDown.delete(e.key)); addEventListener("blur", () => { keysDown.clear(); pointer = null; });
 cv.ondblclick = e => {                   // alle eigenen Türme derselben Art markieren
-  if (inMenu || mode || casting) return;
+  if (inMenu || mode || casting || dragged) return;
   const { c } = cellAt(e), t = c[0] >= 0 && c[1] >= 0 && c[0] < W && c[1] < H && S.grid[id(c[0], c[1])];
   if (myTower(t)) { mark(S.towers.filter(o => o.type === t.type && myTower(o))); ui(true); }
 };
@@ -2258,7 +2277,7 @@ function frame(now) {
   if (slow > 2 && view.dpr > 1) { maxDpr = Math.max(1, view.dpr - 0.5); slow = 0; resize(); }
   else if (slow > 2 && (inMenu || painters.some(w => w.jobs.length))) slow = 0;       // solange Bilder berechnet werden, ruckelt es nur vorübergehend
   else if (slow > 2 && gfx === "auto" && !simple) { simple = true; slow = 0; say("Das Spiel ruckelt, deshalb ist jetzt die einfache Grafik an. Ändern: Knopf „Grafik“ oben."); }
-  stepZoom(dt); scrollKeys(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
+  stepZoom(dt); scrollCam(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
   if (now - lastUi > 120) { lastUi = now; if (mode) refreshPreview(); ui(); }
   requestAnimationFrame(frame);
 }

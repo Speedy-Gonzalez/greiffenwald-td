@@ -112,10 +112,10 @@ Nach Änderungen an Spieldateien den Server neu starten.
 | Dickes Fell | Gegner mit 25% mehr Leben | 30% mehr Kopfgeld |
 | Große Horde | 30% mehr Gegner mit je 5% weniger Leben | insgesamt etwa 10% mehr Kopfgeld (je Gegner 15% weniger) |
 
-- **Karte bewegen:** Pfeiltasten, mit rechter oder mittlerer Maustaste ziehen oder in die Übersichtskarte klicken. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
+- **Karte bewegen:** Mit gedrückter linker (oder mittlerer) Maustaste ziehen, den Mauszeiger an den Rand des Spielfelds halten, Pfeiltasten oder in die Übersichtskarte klicken. Ziehen geht auch beim Bauen und Zielen: Gebaut und gezaubert wird erst beim Loslassen, und nur, wenn die Karte nicht verschoben wurde. Ein Rechtsklick bricht ab. Mausrad oder + und − zoomen, H springt ins eigene Gebiet. Auf Touch-Geräten mit einem Finger ziehen, mit zwei Fingern zoomen.
 - Gold und Holz schicken: Knöpfe neben den Namen der Mitspieler, oben links im Spiel. Ab 5 Spielern erscheinen sie nach einem Klick auf den Namen.
 - Aufwerten und verkaufen kann nur der Besitzer.
-- Mit gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Auch ein einzelner aufgewerteter Turm wird erst beim zweiten V innerhalb von 4 Sekunden verkauft, Türme der Stufe 1 und Palisaden sofort. Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein.
+- Mit Umschalt und gedrückter linker Maustaste lassen sich mehrere eigene Türme markieren und gemeinsam aufwerten (U), ausrichten (T) oder verkaufen (zweimal V). Auch ein einzelner aufgewerteter Turm wird erst beim zweiten V innerhalb von 4 Sekunden verkauft, Türme der Stufe 1 und Palisaden sofort. Ein Doppelklick auf einen eigenen Turm markiert alle eigenen Türme derselben Art. Das geht auch allein, dort braucht der Rahmen kein Umschalt.
 - Ein Klick auf einen eigenen Turm wählt ihn auch beim Bauen aus und beendet das Bauen. Ausnahme: Auf eine eigene Palisade wird der gewählte Turm gebaut.
 - Die Welle kommt früher, sobald mehr als die Hälfte der verbundenen Spieler bereit ist (N). X setzt eine Markierung am Mauszeiger.
 - Pause und Tempo bestimmt der Gastgeber. Verliert er die Verbindung, übernimmt der nächste Spieler, bis er zurück ist.
