@@ -32,13 +32,13 @@ async function open(t, url, hasTouch = false) {
 // S, sim, net, view, me: Variablen des Spiels, in evaluate() direkt erreichbar
 const state = page => page.evaluate(() => ({ wave: S.wave, gold: S.players[me].gold, lives: S.lives, timer: S.timer, towers: S.towers.map(t => [t.type, t.x, t.y, t.lvl, t.owner]) }));
 
-// Erstes erlaubtes Feld, das im Bild liegt und das kein Bedienelement verdeckt
+// Erstes erlaubtes Feld, das im Bild liegt und das kein Bedienelement verdeckt. Nicht am Rand, dort schiebt der Zeiger große Karten weiter
 async function free(page, type) {
   const spot = await page.evaluate(type => {
     const r = cv.getBoundingClientRect();
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
       const px = r.left + (x * view.s + view.ox) / view.dpr, py = r.top + (y * view.s + view.oy) / view.dpr;
-      if (document.elementFromPoint(px, py) === cv && !sim.checkBuild(me, type, x, y).err) return { x, y, px, py };
+      if (Math.min(px - r.left, r.right - px, py - r.top, r.bottom - py) > EDGE && document.elementFromPoint(px, py) === cv && !sim.checkBuild(me, type, x, y).err) return { x, y, px, py };
     }
     return null;
   }, type);
@@ -283,14 +283,88 @@ test("Koop: Karte verschieben, zoomen, Übersichtskarte", { skip }, async t => {
   // Mausrad: Das Feld unter dem Zeiger bleibt stehen
   const at = () => a.evaluate(() => cellAt({ clientX: 500, clientY: 350 })); await a.mouse.move(500, 350); const field = await at();
   await a.mouse.wheel(0, -100); await a.waitForFunction(() => cam.z === 3); const same = await at(); assert.ok(Math.abs(same.x - field.x) < 0.01 && Math.abs(same.y - field.y) < 0.01);
-  // Rechts ziehen verschiebt und behält den Baumodus, Rechtsklick beendet ihn
-  await a.keyboard.press("q"); const before = await camera(a);
-  await a.mouse.down({ button: "right" }); await a.mouse.move(400, 300, { steps: 4 }); await a.mouse.up({ button: "right" });
-  assert.ok((await camera(a)).x > before.x); assert.equal(await a.evaluate(() => mode), "pfeil");
-  await a.mouse.click(400, 300, { button: "right" }); assert.equal(await a.evaluate(() => mode), null);
   const m = await a.locator("#mini").boundingBox(); await a.mouse.click(m.x + m.width * 0.5, m.y + m.height * 0.5);
   const mid = await camera(a); assert.ok(Math.abs(mid.x - 30) < 1 && Math.abs(mid.y - 16) < 1, JSON.stringify(mid));
   for (const p of [a, b]) assert.deepEqual(p.errors, []);
+});
+
+// Ausschnitt in die Kartenmitte, damit er sich in jede Richtung bewegen kann; Rand des Spielfelds in Bildpunkten
+const middle = p => p.evaluate(() => { moveCam(W / 2, H / 2); const r = cv.getBoundingClientRect(); return { l: r.left, r: r.right - 1, t: r.top, b: r.bottom - 1, ...cam }; });
+
+test("Koop: Mauszeiger am Rand verschiebt die Karte", { skip }, async t => {
+  const { a } = await coop(t), rest = () => a.mouse.move(500, 350); await rest(); const f = await middle(a);
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    await rest(); const from = await middle(a);
+    await a.mouse.move(dx < 0 ? f.l + 3 : dx > 0 ? f.r - 3 : 600, dy < 0 ? f.t + 3 : dy > 0 ? f.b - 3 : 350);
+    await a.waitForFunction(([x, y]) => Math.hypot(cam.x - x, cam.y - y) > 0.5, [from.x, from.y]); await rest(); const to = await camera(a);
+    assert.deepEqual([Math.sign(to.x - from.x), Math.sign(to.y - from.y)], [dx, dy]);
+    await a.waitForTimeout(100); assert.deepEqual(await camera(a), to, "zurück im Feld steht die Karte");
+  }
+  // Je Sekunde gleich weit, egal wie viele Bilder der Rechner schafft; mit Pfeiltaste nicht schneller. Kurzes Überqueren des Rands zählt nicht
+  await middle(a); await a.mouse.move(f.l + 3, 350);
+  const way = await a.evaluate(() => { const run = (n, key) => { if (key) keysDown.add(key); moveCam(W / 2, H / 2); edgeTime = 1; const x = cam.x; for (let i = 0; i < n; i++) scrollCam(0.2 / n); keysDown.clear(); return x - cam.x; }; const out = [run(2), run(12), run(48), run(12, "ArrowLeft"), run(12, "ArrowRight")]; moveCam(W / 2, H / 2); edgeTime = 0; const x = cam.x; scrollCam(0.1); return [...out, x - cam.x]; });
+  assert.ok(way[0] > 1, String(way)); for (const w of way.slice(1, 4)) assert.ok(Math.abs(w - way[0]) < 1e-6, String(way)); assert.deepEqual(way.slice(4), [0, 0]);
+
+  // Nicht über Bedienelementen, außerhalb des Spielfelds, ohne Fenster im Vordergrund und bei offenem Menü
+  const still = async (what, x, y, then) => { await rest(); const from = await middle(a); await a.mouse.move(x, y); if (then) { await then(); await middle(a); } await a.waitForTimeout(350); const to = await camera(a); assert.deepEqual([to.x, to.y], [from.x, from.y], what); };
+  const over = (id, x, y) => a.evaluate(([id, x, y]) => { const r = $(id).getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; }, [id, x, y]);
+  const cast = await a.locator("#cast").boundingBox();
+  for (const [id, x, y] of [["players", f.l + 40, f.t + 15], ["mini", f.r - 40, f.t + 15], ["dock", cast.x + 20, f.b - 13]]) { assert.ok(await over(id, x, y), id); await still(id, x, y); }
+  await still("Konsole", 600, f.b + 10); await still("Kopfleiste", 600, f.t - 5);
+  await still("Zeiger verlässt das Fenster", f.l + 3, 350, () => a.evaluate(() => cv.dispatchEvent(new PointerEvent("pointerleave"))));
+  await still("anderes Fenster im Vordergrund", f.l + 3, 350, () => a.evaluate(() => { dispatchEvent(new Event("blur")); }));
+  await still("Menü", f.l + 3, 350, () => a.keyboard.press("Escape")); assert.equal(await a.isVisible("#menu"), true);
+  assert.deepEqual(a.errors, []);
+});
+
+test("Koop: Mit der linken Taste ziehen verschiebt die Karte, Klicks gelten beim Loslassen", { skip }, async t => {
+  const { a, room } = await coop(t); room.sim.S.wave = 1; room.sim.S.players[0].gold = 9999; await a.evaluate(() => net.send({ m: "sync" })); await a.waitForFunction(() => S.wave === 1 && S.players[0].gold > 9000);
+  const one = await build(a, "Q", "pfeil"), two = await build(a, "Q", "pfeil"); await build(a, "E", "kanone"); await a.waitForTimeout(450);
+  const info = () => a.evaluate(() => ({ mode, casting, sel: sel && sel.id, group: group.length, towers: S.towers.length, cool: S.players[me].cool || 0 }));
+  const pull = async (o, from = [600, 350]) => { await a.mouse.move(...from); await a.mouse.down(o); await a.mouse.move(from[0] - 60, from[1] - 40, { steps: 4 }); await a.mouse.up(o); };
+  const moves = async (what, o, from) => { await middle(a); const cam0 = await camera(a), old = await info(); await pull(o, from); const cam1 = await camera(a); assert.ok(cam1.x > cam0.x + 1 && cam1.y > cam0.y + 0.5, what); await a.waitForTimeout(150); assert.deepEqual(await info(), old, what); };
+  const home = () => a.evaluate(() => { goHome(); placeCam(); });
+
+  await clickAt(a, one.x, one.y); assert.equal(await selected(a), "pfeil"); await moves("Auswahl bleibt"); await moves("mittlere Taste", { button: "middle" });
+  await a.keyboard.press("q"); await moves("Bauen"); await a.keyboard.press("c"); assert.equal(await a.evaluate(() => casting), true); await moves("Zielwahl");
+  // Rechts ziehen verschiebt nicht mehr, Rechtsklick bricht weiterhin ab
+  await a.keyboard.press("q"); await middle(a); const stop = await camera(a); await pull({ button: "right" }); assert.deepEqual(await camera(a), stop);
+  await a.keyboard.press("q"); await a.mouse.click(600, 350, { button: "right" }); assert.equal((await info()).mode, null);
+
+  // Klick ohne Ziehen: erst beim Loslassen, mit etwas Zittern an der Stelle des Drückens
+  await home(); await a.keyboard.press("q"); const spot = await free(a, "pfeil"); await a.mouse.move(spot.px, spot.py); await a.mouse.down(); await a.waitForTimeout(150); assert.equal((await info()).towers, 3);
+  await a.mouse.move(spot.px + 3, spot.py + 1); await a.mouse.up(); await a.waitForFunction(({ x, y }) => S.towers.some(o => o.x === x && o.y === y), spot);
+  // Abgebrochen, während die Taste gedrückt ist: nichts wird gebaut
+  const next = await free(a, "pfeil");
+  await a.mouse.move(next.px, next.py); await a.mouse.down(); await a.keyboard.press("Escape"); await a.mouse.up(); await a.waitForTimeout(150); assert.deepEqual([(await info()).towers, (await info()).mode], [4, null]);
+  await a.mouse.down(); await a.keyboard.press("q"); await a.mouse.up(); await a.waitForTimeout(150); assert.deepEqual([(await info()).towers, (await info()).mode], [4, "pfeil"], "Bauen erst nach dem Drücken gewählt");
+  // Linke Taste losgelassen, während die rechte noch gedrückt ist: Die Karte klebt nicht am Zeiger
+  await a.mouse.down(); await a.mouse.down({ button: "right" }); await a.mouse.up(); const held = await camera(a); await a.mouse.move(next.px + 60, next.py + 40, { steps: 3 }); assert.deepEqual(await camera(a), held);
+  await a.mouse.up({ button: "right" }); await a.waitForTimeout(150); assert.equal((await info()).towers, 4);
+  await a.keyboard.press("Escape"); await a.evaluate(() => { if (inMenu) closeMenu(); });
+
+  // Umschalt + ziehen markiert, auch mit Türmen anderer Art; Doppelklick markiert dieselbe Art, aber nicht nach dem Ziehen
+  const pts = await a.evaluate(() => { const own = S.towers, r = cv.getBoundingClientRect(), p = (x, y) => [r.left + (x * view.s + view.ox) / view.dpr, r.top + (y * view.s + view.oy) / view.dpr], xs = own.map(o => o.x), ys = own.map(o => o.y); return [p(Math.min(...xs) - 0.45, Math.min(...ys) - 0.45), p(Math.max(...xs) + 0.45, Math.max(...ys) + 0.45)]; });
+  const same = await camera(a); await a.keyboard.down("Shift"); await a.mouse.move(...pts[0]); await a.mouse.down(); await a.mouse.move(...pts[1], { steps: 4 }); await a.mouse.up(); await a.keyboard.up("Shift");
+  assert.equal((await info()).group, 4); assert.deepEqual(await camera(a), same);
+  await a.keyboard.press("Escape"); await a.waitForTimeout(450); await a.mouse.dblclick(two.px, two.py); assert.equal((await info()).group, 3);
+  await a.keyboard.press("Escape"); await a.mouse.click(two.px, two.py); await a.mouse.down({ clickCount: 2 }); await a.mouse.move(two.px + 60, two.py + 40, { steps: 4 }); await a.mouse.up({ clickCount: 2 }); assert.equal((await info()).group, 0);
+  // Zauber wirkt beim Loslassen
+  await a.keyboard.press("c"); await a.mouse.move(600, 350); await a.mouse.down(); await a.waitForTimeout(100); assert.equal((await info()).cool, 0); await a.mouse.up(); await a.waitForFunction(() => S.players[0].cool > 0);
+  assert.deepEqual(a.errors, []);
+});
+
+test("Einzelspiel: Rahmen mit und ohne Umschalt, die Karte bleibt am Rand stehen", { skip }, async t => {
+  const page = await open(t, base); await page.click('[data-diff="normal"]'); const one = await build(page, "Q", "pfeil"), two = await build(page, "Q", "pfeil"); await page.waitForTimeout(450);
+  const look = () => page.evaluate(() => [view.s, view.ox, view.oy]), old = await look(), pad = 0.45 * old[0];
+  for (const shift of [false, true]) {
+    if (shift) await page.keyboard.down("Shift");
+    await page.mouse.move(Math.min(one.px, two.px) - pad, Math.min(one.py, two.py) - pad); await page.mouse.down(); await page.mouse.move(Math.max(one.px, two.px) + pad, Math.max(one.py, two.py) + pad, { steps: 4 }); await page.mouse.up();
+    if (shift) await page.keyboard.up("Shift");
+    assert.equal(await page.evaluate(() => group.length), 2, shift ? "mit Umschalt" : "ohne Umschalt"); await page.keyboard.press("Escape"); assert.equal(await page.evaluate(() => group.length), 0);
+  }
+  await page.keyboard.press("q"); await page.mouse.click(600, 350, { button: "right" }); assert.equal(await page.evaluate(() => mode), null);
+  await page.mouse.move(2, 350); await page.waitForTimeout(350); assert.deepEqual(await look(), old); assert.deepEqual(page.errors, []);
 });
 
 test("Koop: Zoom gleitet zur nächsten Stufe, das Feld unter dem Zeiger bleibt stehen", { skip }, async t => {
@@ -312,9 +386,9 @@ test("Koop: Zoom gleitet zur nächsten Stufe, das Feld unter dem Zeiger bleibt s
   // Mitten im Übergang verschieben: Der neue Ausschnitt gilt, und die Bilder entstehen nur einmal neu
   const moved = await a.evaluate(() => { zoomCam(-1, 100, 100); stepZoom(1 / 60); moveCam(cam.x + 2, cam.y); const x = cam.x; let baked = 0; for (let i = 0; i < 200 && zoom; i++) { const b = view.b; stepZoom(1 / 60); baked += +(view.b !== b); } return { off: Math.abs(cam.x - x), baked }; });
   assert.ok(moved.off < 0.01 && moved.baked === 1, JSON.stringify(moved));
-  // Beim Ziehen mit der rechten Maustaste zoomen: Danach springt der Ausschnitt nicht
-  await a.mouse.down({ button: "right" }); await a.mouse.move(300, 300, { steps: 4 }); await a.mouse.wheel(0, -100); await a.waitForFunction(() => cam.z === 3 && !zoom);
-  const held = await camera(a), size = await a.evaluate(() => view.s / view.dpr); await a.mouse.move(299, 300); assert.ok(Math.abs((await camera(a)).x - held.x) < 1.5 / size); await a.mouse.up({ button: "right" });
+  // Beim Ziehen zoomen: Danach springt der Ausschnitt nicht
+  await a.mouse.down(); await a.mouse.move(300, 300, { steps: 4 }); await a.mouse.wheel(0, -100); await a.waitForFunction(() => cam.z === 3 && !zoom);
+  const held = await camera(a), size = await a.evaluate(() => view.s / view.dpr); await a.mouse.move(299, 300); assert.ok(Math.abs((await camera(a)).x - held.x) < 1.5 / size); await a.mouse.up();
   // Kartenwechsel mitten im Übergang, etwa zurück ins Einzelspiel
   assert.equal(await a.evaluate(() => { const old = S; zoomCam(-1); S = Object.assign(Object.create(Object.getPrototypeOf(old)), old, { map: 1 }); try { syncMap(); stepZoom(1 / 60); return zoom; } finally { S = old; syncMap(); } }), null);
   // „Bewegung reduzieren“ im Betriebssystem: ohne Übergang
@@ -526,6 +600,8 @@ test("Koop auf dem Touch-Gerät: ziehen verschiebt, antippen baut", { skip }, as
   assert.ok((await camera(b)).x < before.x - 1); assert.equal(await b.evaluate(() => S.towers.length), 0);
   await touch("touchStart", [450, 350], [550, 350]); for (let i = 1; i < 8; i++) await touch("touchMove", [450 - i * 10, 350], [550 + i * 10, 350]); await touch("touchEnd");
   assert.ok((await camera(b)).z > before.z);
+  // Langes Drücken meldet der Browser als Rechtsklick, das Bauen läuft trotzdem weiter
+  await touch("touchStart", [500, 350]); await b.evaluate(() => cv.dispatchEvent(new MouseEvent("contextmenu", { cancelable: true }))); await touch("touchMove", [540, 350]); await touch("touchEnd"); assert.equal(await b.evaluate(() => mode), "pfeil");
   const spot = await free(b, "pfeil"); await touch("touchStart", [spot.px, spot.py]); await touch("touchEnd"); await b.waitForFunction(() => S.towers.length === 1);
   assert.deepEqual(b.errors, []);
 });
