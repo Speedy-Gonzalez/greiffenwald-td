@@ -639,18 +639,54 @@ function warDrum(g, lvl) {
   // Feuerschalen
   mat(g, "metal"); for (const s of [-1, 1]) { rod(g, iron, 0.022, 0.045, s * 0.37, 0.13, s * 0.37, 0.23); orb(g, s * 0.37, 0.115, 0.082, 0.05, iron); ell(g, s * 0.37, 0.09, 0.066, 0.022, "#2a0d04"); }
 }
-function towerBody(g, type, lvl) {
-  const h = 0.05 * lvl, m = METAL[lvl];
-  if (type === "wall") {
-    shadow(g, 0.1, 0.3, 0.55, 0.25, 0.9); mat(g, "wood");
-    for (let i = 0; i < 5; i++) {
-      const x = -0.4 + i * 0.2, up = [0.02, -0.05, 0.03, -0.03, 0.01][i], col = ["#8a6238", "#9a7142", "#7d5730", "#946a3c", "#83592f"][i];
-      cyl(g, x, 0.1, 0.105, -0.3 + up, 0.3, col, 0.35); shape(g, "#c49a62", x - 0.1, -0.3 + up, x, -0.54 + up, x + 0.1, -0.3 + up, x, -0.26 + up);
-      line(g, "#3b26134d", 0.014, x - 0.03, -0.18, x - 0.02, 0.22); ell(g, x, 0.33, 0.08, 0.03, "#506b2f");
+/* Palisade: ways sagt, in welche Richtungen sie weitergeht (Bits wie WALL_DIRS). Der Zaun folgt einer Linie auf dem Boden:
+   zwei Richtungen ergeben eine Gerade oder Kurve, ab drei treffen sich Arme in der Mitte. An jeder Feldgrenze endet die Linie an
+   derselben Stelle, einen halben Pfahlabstand hinter dem letzten Pfahl, deshalb passen alle Formen aneinander. */
+const WALL_DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];      // oben, rechts, unten, links, dann die Ecken
+const WALL_COL = ["#8a6238", "#9a7142", "#7d5730", "#946a3c", "#83592f"], WALL_UP = [0.02, -0.05, 0.03, -0.03, 0.01];
+function palisade(g, ways) {
+  const foot = 0.3, arms = WALL_DIRS.filter((_, i) => ways >> i & 1), stakes = [], rails = [], ropes = [];
+  // Linie von a nach b, zur Mitte hin gebogen; open: Ende an der Feldgrenze, dort stoßen die Balken an
+  const run = (a, b, openA, openB, half = 0) => {
+    const at = t => { const u = 1 - t; return [u * u * a[0] + 2 * u * t * mid[0] + t * t * b[0], u * u * a[1] + 2 * u * t * mid[1] + t * t * b[1]]; };
+    const mid = Math.abs(a[0] * b[1] - a[1] * b[0]) < 1e-9 ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : [0, 0], fine = Array.from({ length: 41 }, (_, i) => at(i / 40)), len = [0];
+    for (let i = 1; i < 41; i++) len.push(len[i - 1] + Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]));
+    const L = len[40], n = Math.round(L / 0.2 - half), step = L / (n + half);
+    const spot = d => {                  // Punkt und Richtung nach der Strecke d, über die Enden hinaus gerade weiter
+      let i = 1; while (i < 40 && len[i] < d) i++;
+      const [x0, y0] = fine[i - 1], [x1, y1] = fine[i], q = len[i] - len[i - 1], k = (d - len[i - 1]) / q; return [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, (x1 - x0) / q, (y1 - y0) / q];
+    };
+    // Querbalken auf beiden Seiten; hinter einem waagrechten Stück verdecken ihn die Pfähle
+    const beside = (d, side) => { const [x, y, u, v] = spot(d); return [x - v * side * 0.12, y + u * side * 0.04]; };
+    for (let i = 0; i < n; i++) { const [x, y] = spot((i + 0.5) * step); stakes.push([x, y]); }
+    for (const side of [-1, 1]) for (const h of [0.46, 0.2]) {
+      const cuts = [openA ? -0.02 : 0.03]; for (let i = 1; i < n + half; i++) cuts.push(i * step); cuts.push(L + (openB ? 0.02 : half ? 0 : -0.03));
+      for (let i = 1; i < cuts.length; i++) { const p = beside(cuts[i - 1], side), q = beside(cuts[i], side); rails.push({ y: (p[1] + q[1]) / 2, rail: [p[0], p[1] + foot - h, q[0], q[1] + foot - h] }); }
+      for (let i = 0; i < n; i++) { const d = (i + 0.5) * step, [x, y] = beside(d, side), [, , u, v] = spot(d); ropes.push({ y: y + 0.001, rope: [x - u * 0.04 + v * 0.045, y + foot - h - v * 0.04 - u * 0.045, x + u * 0.04 - v * 0.045, y + foot - h + v * 0.04 + u * 0.05] }); }
     }
-    for (const y of [-0.12, 0.14]) { limb(g, "#6d4a29", 0.07, -0.47, y, 0.47, y + 0.01); for (let i = 0; i < 5; i++) line(g, "#cbb482", 0.022, -0.44 + i * 0.2, y - 0.045, -0.36 + i * 0.2, y + 0.05); }
-    return;
+  };
+  const edge = ([x, y], k = 0.5) => [x * k, y * k];
+  if (!arms.length) run([-0.5, 0], [0.5, 0]);
+  else if (arms.length === 1) { const [a] = arms, l = Math.hypot(...a); run(edge(a), edge(a, a[1] ? -0.3 / l : -0.5), true); }       // Endstück: waagrecht füllt es das Feld
+  else if (arms.length === 2) run(edge(arms[0]), edge(arms[1]), true, true);
+  else { for (const a of arms) run(edge(a), [0, 0], true, false, 0.5); stakes.push([0, 0]); }
+  for (const [x, y] of stakes) shadow(g, x + 0.07, y + foot + 0.01, 0.15, 0.09, 0.6);
+  // Von hinten nach vorn; Balkenstücke, die aufeinander folgen, gehen ineinander über
+  const things = [...stakes.map(([x, y]) => ({ x, y })), ...rails, ...ropes].sort((a, b) => a.y - b.y); mat(g, "wood");
+  for (let i = 0; i < things.length; i++) {
+    const { x, y, rope } = things[i];
+    if (things[i].rail) { let j = i; while (j < things.length && things[j].rail) j++; merge(g, () => { for (; i < j; i++) rod(g, "#6d4a29", 0.035, 0.035, ...things[i].rail); }); i--; }
+    else if (rope) line(g, "#cbb482", 0.022, ...rope);
+    else {
+      const k = ((Math.round((x + y) * 5) + 2) % 5 + 5) % 5, Y = y + foot, top = Y - 0.6 + WALL_UP[k];
+      cyl(g, x, 0.1, 0.105, top, Y, WALL_COL[k], 0.35); shape(g, "#c49a62", x - 0.1, top, x, top - 0.24, x + 0.1, top, x, top + 0.04);
+      line(g, "#3b26134d", 0.014, x - 0.03, Y - 0.48, x - 0.02, Y - 0.08); ell(g, x, Y + 0.03, 0.08, 0.03, "#506b2f");
+    }
   }
+}
+function towerBody(g, type, lvl) {              // lvl: Stufe, bei Palisaden die Verbindungen
+  const h = 0.05 * lvl, m = METAL[lvl];
+  if (type === "wall") return palisade(g, lvl);
   plinth(g, lvl);
   mat(g, "stone");
   if (type === "pfeil") {
@@ -1375,8 +1411,24 @@ function flag(g, lvl, t) {
   const y = -1.1 - 0.05 * lvl, w = i => Math.sin(t * 5 - i * 1.3) * 0.025 * i; limb(g, "#6d4a29", 0.022, 0, y + 0.02, 0, y - 0.24);
   g.fillStyle = METAL[lvl]; g.beginPath(); g.moveTo(0, y - 0.24); for (let i = 1; i < 5; i++) g.lineTo(i * 0.055, y - 0.22 + i * 0.008 + w(i)); for (let i = 4; i > 0; i--) g.lineTo(i * 0.055, y - 0.11 - i * 0.012 + w(i)); g.lineTo(0, y - 0.09); g.closePath(); g.fill();
 }
+const TOWER_BOX = [-1, -1.5, 2, 2.2], WALL_BOX = [-0.75, -1.15, 1.5, 2.1], bodyBox = type => type === "wall" ? WALL_BOX : TOWER_BOX;
+// Verbindungen einer Palisade auf diesem Feld, Bits wie WALL_DIRS. Schräg nur, wenn sich zwei allein an der Ecke berühren: Auch dort kommt kein Gegner durch
+function wallLinks(x, y) {
+  const at = (dx, dy) => x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H ? S.grid[id(x + dx, y + dy)] : null;
+  return WALL_DIRS.reduce((n, [dx, dy], i) => { const o = at(dx, dy); return o && o.type === "wall" && !(dx && dy && (at(dx, 0) || at(0, dy))) ? n | 1 << i : n; }, 0);
+}
+// Was drawTower() als Stufe bekommt. Bis das Bild der neuen Form fertig ist, bleibt bei Palisaden die bisherige stehen
+const wallShown = new WeakMap();
+function lookOf(o) {
+  if (o.type !== "wall") return o.lvl;
+  const now = wallLinks(o.x, o.y), old = wallShown.get(o); if (now === old) return now;
+  const ready = k => { const set = sprites.get(`turmwall${k}|${Math.round(view.s)}`); return !!set && !!set[0]; };
+  if (old !== undefined && ready(old)) { figure(ctx, "turm", "wall", now, WALL_BOX, 0, 1); if (!ready(now)) return old; }
+  wallShown.set(o, now); return now;
+}
+const ghostLook = (type, x, y) => type === "wall" ? wallLinks(x, y) : 0;      // Vorschau: so, wie sie sich verbinden wird
 function drawTower(g, type, lvl, ang, kick, t) {
-  const fixed = name => stamp(g, figure(g, name, type, lvl, [-1, -1.5, 2, 2.2], 0, 1));
+  const fixed = name => stamp(g, figure(g, name, type, lvl, bodyBox(type), 0, 1));
   fixed("turm"); towerMoving(g, type, lvl, ang, kick, t);
   if (type === "pfeil") { fixed("dach"); flag(g, lvl, t); }
 }
@@ -1517,16 +1569,16 @@ function specMark(g, spec) { glow(g, 0, 0.36, 0.4, SPEC_COL[spec], 0.7, 0.22); c
 const ownerCol = o => o.owner < 0 ? SHARED : PCOL[o.owner];
 // Vereinfachter Turm: zwei fertige Bilder ohne Bewegung, nur Bogen und Kanone drehen sich in 24 Stellungen mit
 function leanTower(o) {
-  const { type, lvl, spec } = o, col = joined ? ownerCol(o) : "", n = 24, i = type === "pfeil" || type === "kanone" ? ((Math.round(o.ang / TAU * n) % n) + n) % n : 0, key = `turm${type}${lvl}|${i}|${spec ?? ""}`;
+  const { type, lvl, spec } = o, look = lookOf(o), col = joined ? ownerCol(o) : "", n = 24, i = type === "pfeil" || type === "kanone" ? ((Math.round(o.ang / TAU * n) % n) + n) % n : 0, key = `turm${type}${look}|${i}|${spec ?? ""}`;
   if (lvl > 1 || col) put(art(`boden${lvl}|${col}`, [-0.8, -0.25, 1.6, 0.9], g => {
     if (lvl > 1) { g.globalAlpha = 0.55; levelRing(g, lvl, 0); g.globalAlpha = 1; if (lvl > 2) glow(g, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
     if (col) ownerRing(g, col);
   }), o.x, o.y);
-  const paint = g => { drawTower(g, type, lvl, i / n * TAU, 0, 0); levelDots(g, lvl); if (spec !== undefined) specMark(g, spec); };
+  const paint = g => { drawTower(g, type, look, i / n * TAU, 0, 0); levelDots(g, lvl); if (spec !== undefined) specMark(g, spec); };
   if (!arts.has(key)) {                  // erst zusammensetzen, wenn alle Teile in der richtigen Größe fertig sind
     missing = false; ctx.save(); ctx.translate(o.x, o.y); paint(ctx); ctx.restore(); if (missing) return;
   }
-  put(art(key, [-1, -1.5, 2, 2.2], paint), o.x, o.y);
+  put(art(key, bodyBox(type), paint), o.x, o.y);
 }
 let vignette = null;
 /* coarse: herausgezoomt, Kleinteile wären nur wenige Bildpunkte groß. simple: „Einfache Grafik“, auch aus der Nähe. lean: eins von beiden */
@@ -1562,7 +1614,7 @@ function draw(now) {
   else if (sel) { const z = sel.boss ? 1.8 : 1; ctx.strokeStyle = "#ff5a45"; ctx.lineWidth = 0.05; ctx.beginPath(); ctx.ellipse(sel.x, sel.y + 0.2, 0.42 * z, 0.2 * z, 0, 0, TAU); ctx.stroke(); }
 
   const [vx0, vy0, vx1, vy1] = seen(2.5), inView = o => o.x > vx0 && o.x < vx1 && o.y > vy0 && o.y < vy1;
-  const things = [...(mapNo > 1 ? [{ o: { x: 0, y: 0 }, y: GATE[1], k: 3 }] : []), ...ROCKS.filter(inView).map(o => ({ o, y: o.y, k: 2 })), ...S.towers.filter(inView).map(o => ({ o, y: o.y, k: 0 })), ...S.creeps.filter(inView).map(o => ({ o, y: o.y + (o.fly ? 500 : 0), k: 1 }))].sort((p, q) => p.y - q.y);
+  const things = [...(mapNo > 1 ? [{ o: { x: 0, y: 0 }, y: GATE[1], k: 3 }] : []), ...ROCKS.filter(inView).map(o => ({ o, y: o.y, k: 2 })), ...S.towers.filter(inView).map(o => ({ o, y: o.y, k: 0 })), ...S.creeps.filter(inView).map(o => ({ o, y: o.y + (o.fly ? 500 : 0), k: 1 }))].sort((p, q) => p.y - q.y || p.o.x - q.o.x);      // gleiche Höhe: von links nach rechts, damit Nachbarn sich immer gleich überdecken
   for (const { o, k } of things) {
     if (!k && lean) { if (o.rageT > 0) glow(ctx, o.x, o.y, 0.75, SPELLS.rausch.col, 0.7); leanTower(o); if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, o.x - 0.36, o.y + 0.3); continue; }
     ctx.save(); ctx.translate(o.x, o.y);
@@ -1573,7 +1625,7 @@ function draw(now) {
       if (o.lvl > 1) { const i = Math.floor(t * 1.25 * RING_STEPS) % RING_STEPS; ctx.globalAlpha = 0.55 + Math.sin(t * 2.5 + o.x) * 0.2; put(art(`stufe${o.lvl}|${i}`, RING_BOX, g => levelRing(g, o.lvl, i / RING_STEPS * 0.2))); ctx.globalAlpha = 1; if (o.lvl > 2) glow(ctx, 0, 0.2, 0.75, "#f4c542", 0.35, 0.4); }
       if (a < 1) { ctx.translate(0, 0.4); ctx.scale(2 - b, Math.max(0.05, b)); ctx.translate(0, -0.4); }
       if (joined) { const col = ownerCol(o); put(art(`besitzer${col}`, RING_BOX, g => ownerRing(g, col))); }
-      drawTower(ctx, o.type, o.lvl, o.ang, o.kick, t); if (o.lvl) put(art(`punkte${o.lvl}`, RING_BOX, g => levelDots(g, o.lvl))); if (o.spec !== undefined) specMark(ctx, o.spec); if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25); if (o.rageT > 0) glow(ctx, 0, 0, 0.75, SPELLS.rausch.col, 0.55 + Math.sin(t * 9) * 0.2);
+      drawTower(ctx, o.type, lookOf(o), o.ang, o.kick, t); if (o.lvl) put(art(`punkte${o.lvl}`, RING_BOX, g => levelDots(g, o.lvl))); if (o.spec !== undefined) specMark(ctx, o.spec); if (o.haste) glow(ctx, 0, 0.25, 0.5, "#ff7a45", 0.25 + Math.sin(t * 5) * 0.1, 0.25); if (o.rageT > 0) glow(ctx, 0, 0, 0.75, SPELLS.rausch.col, 0.55 + Math.sin(t * 9) * 0.2);
       if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, -0.36, 0.3); }      // außerhalb des eigenen Gebiets steht dabei, wem er gehört
     else {
       const z = creepZoom(o), grow = Math.min(1, 0.15 + (S.time - (o.born ?? -9)) * 2.2); o.face = (o.face ?? o.dir) + (o.dir - (o.face ?? o.dir)) * Math.min(1, dt * 12); ctx.save(); ctx.scale(z * grow, z * grow); if (grow < 1) glow(ctx, 0, -0.15, 0.6, "#a85cff", 1 - grow); drawCreep(ctx, o, t); ctx.restore();
@@ -1632,12 +1684,12 @@ function draw(now) {
   if (casting && hover) { const z = mySpell(); circle(hover[0], hover[1], z.r, z.col + "26", z.col); }
   if (mode && hover) {
     const [x, y] = hover, ok = preview && !preview.err, r = TOWERS[mode].range; if (r) circle(x, y, r, ok ? "#7dff6a10" : "#ff5a4510", ok ? "#7dff6a88" : "#ff5a4588");
-    box(ctx, x - 0.5, y - 0.5, 1, 1, ok ? "#5fe04a66" : "#ff412c66"); ctx.save(); ctx.globalAlpha = 0.75; ctx.translate(x, y); drawTower(ctx, mode, 0, -1.57, 0, t); ctx.restore();
+    box(ctx, x - 0.5, y - 0.5, 1, 1, ok ? "#5fe04a66" : "#ff412c66"); ctx.save(); ctx.globalAlpha = 0.75; ctx.translate(x, y); drawTower(ctx, mode, ghostLook(mode, x, y), -1.57, 0, t); ctx.restore();
   }
 }
 // Bauvorschau und Markierungen der Mitspieler, eigene unbestätigte Türme
 function drawMates(now, t) {
-  const ghost = (type, x, y, a) => { ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); drawTower(ctx, type, 0, -1.57, 0, t); ctx.restore(); };
+  const ghost = (type, x, y, a) => { ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); drawTower(ctx, type, ghostLook(type, x, y), -1.57, 0, t); ctx.restore(); };
   pending = pending.filter(p => p.until > now); for (const p of pending) ghost(p.type, p.x, p.y, 0.6);
   cursors.forEach((c, i) => {
     if (!c || i === me || !S.players[i] || !S.players[i].here) return;

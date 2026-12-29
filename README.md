@@ -142,6 +142,8 @@ Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich 
 
 Figuren und Türme entstehen ohne Bilddateien: `bake()` in `index.html` zeichnet sie aus runden Körpern, beleuchtet sie Pixel für Pixel und merkt sich das Ergebnis je Bewegungsphase. Das passiert in Hintergrund-Threads (Web Worker), die denselben Skriptblock `malen` ausführen; dort sind deshalb weder `document` noch Spielvariablen erlaubt. Ohne Worker rechnet die Seite selbst.
 
+Palisaden verbinden sich mit benachbarten Palisaden: `wallLinks()` bestimmt aus den Nachbarn die Form, `palisade()` zeichnet sie. Mit den Regeln hat das nichts zu tun.
+
 `sim.js` muss überall exakt gleich rechnen: dort kein `Math.random`, keine Uhrzeit, kein `Math.hypot`.
 Bei Änderungen an Regeln oder Protokoll `SIM_VERSION` erhöhen. Tests: `npm test`
 
