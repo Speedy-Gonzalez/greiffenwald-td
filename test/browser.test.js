@@ -646,6 +646,37 @@ test("Koop: Zauber wählen und wirken, über eine Prüfung abstimmen", { skip },
   for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
 });
 
+test("Koop: Zauber, Türme und Markierungen aus einem langen Bild halten die Darstellung nicht an", { skip }, async t => {
+  const { a, b, room } = await coop(t); room.sim.S.wave = 4;
+  for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.wave === 4); }
+  // Aktionen treffen erst ein, nachdem das laufende Bild schon 300 ms gerechnet hat. stretch: stärkste Verzerrung wachsender Türme
+  await a.evaluate(() => {
+    const apply = sim.apply, scale = ctx.scale; window.late = []; window.stretch = 0;
+    sim.apply = (p, c) => { for (const end = performance.now() + 300; performance.now() < end;); miniT = 0; late.push(c.c); return apply(p, c); };
+    ctx.scale = (x, y) => { stretch = Math.max(stretch, x); return scale.call(ctx, x, y); };
+  });
+  const runs = async (what, n) => {
+    await a.waitForFunction(n => late.length >= n, n); const from = await a.evaluate(() => last);
+    await a.waitForFunction(from => last > from + 200, from, { timeout: 5000 }).catch(() => assert.fail(`${what}: Die Schleife steht. ${a.errors}`));
+  };
+  await b.evaluate(() => { const [x, y] = LANES[me].points[0]; net.cmd({ c: "cast", x: Math.round(x), y: Math.round(y) }); }); await runs("Zauber", 1);
+  assert.deepEqual(await a.evaluate(() => [late[0], S.players[1].cool > 0]), ["cast", true]);
+  await a.evaluate(() => { stretch = 0; });
+  const spot = await b.evaluate(() => { for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (!sim.checkBuild(me, "pfeil", x, y).err) return { x, y }; });
+  await a.evaluate(({ x, y }) => { moveCam(x, y); }, spot); await b.evaluate(({ x, y }) => net.cmd({ c: "build", t: "pfeil", x, y }), spot); await runs("Turm", 2);
+  assert.ok(await a.evaluate(({ x, y }) => S.towers.some(t => t.x === x && t.y === y), spot)); const stretch = await a.evaluate(() => stretch); assert.ok(stretch > 1 && stretch <= 2, `Turm verzerrt: ${stretch}`);
+
+  // Markierung eines Mitspielers, jünger als das Bild: sieht aus wie gerade gesetzt, im Spielfeld und auf der Übersichtskarte
+  await a.evaluate(() => { pings = []; }); await b.evaluate(() => net.send({ m: "ping", x: 9, y: 9 })); await a.waitForFunction(() => pings.length === 1);
+  const radii = await a.evaluate(() => {
+    const p = pings[0], g = $("mini").getContext("2d"), seen = []; pings = [p]; miniT = -1e9;
+    for (const c of [ctx, g]) c.arc = (x, y, r, ...rest) => { if (x === p.x && y === p.y) seen.push(r); CanvasRenderingContext2D.prototype.arc.call(c, x, y, Math.abs(r), ...rest); };
+    drawMates(p.t - 300, 0); drawMini(p.t - 300); delete ctx.arc; delete g.arc; return seen;
+  });
+  assert.deepEqual(radii, [0.2, 0.7, 1]);
+  for (const p of [a, b]) { assert.equal(await p.evaluate(() => net.desyncs), 0); assert.deepEqual(p.errors, []); }
+});
+
 test("Koop auf dem Touch-Gerät: ziehen verschiebt, antippen baut", { skip }, async t => {
   const { b } = await coop(t, true), cdp = await b.context().newCDPSession(b), touch = (type, ...p) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p.map(([x, y], id) => ({ x, y, id })) });
   const before = await camera(b); await b.keyboard.press("q");
