@@ -3,7 +3,7 @@
    Läuft unverändert im Browser (klassisches Skript) und in Node (Server, Tests).
    Alles hier muss auf jedem Rechner bitgenau gleich rechnen: kein Math.random, keine Uhrzeit,
    kein Math.hypot. Optik, Ton und Oberfläche hängen über Ereignisse (hooks) daran. */
-const SIM_VERSION = 10;    // erhöhen, wenn sich Regeln oder Protokoll ändern
+const SIM_VERSION = 11;    // erhöhen, wenn sich Regeln oder Protokoll ändern
 /* ============================ Spieldaten ============================ */
 // Route: Portal -> Rune I -> Rune II -> Rune III -> Tor. Jeder Abschnitt braucht freie Bahn auf der geraden Linie,
 // denn dort malt index.html den Pfad (Test: „Ohne Türme folgt der Weg dem gemalten Pfad“).
@@ -256,8 +256,47 @@ const MAPS = {
    start: Gold, Holz und Leben zu Beginn. Schwierigkeitsstufen gibt es im Level nicht, es zählt immer „Normal“; die Gegnerstärke steht in hp
    waves: je Welle [Gegnerart, Stärke]. Gegnerart: Nummer in WAVES ab 1. Stärke: so viel Leben und Kopfgeld wie in dieser Welle des Schnellen Spiels, ohne Angabe die laufende Nummer
    towers: erlaubte Türme. version: erhöhen, wenn sich points oder land ändern, alte Spielstände bekommen ihre Türme dann erstattet
+   text: Geschichte für die Levelkarte. Die Reihenfolge hier ist die der Kampagne; neue Türme ergeben sich daraus, was im Level davor noch nicht in towers stand
    Der Schlüssel ist der Name in S.map und im Spielstand, keine Zahl, damit er sich nicht mit MAPS überschneidet. Beim Ändern SIM_VERSION erhöhen. */
-const LEVELS = {};
+const LEVELS = {
+  waldrand: { name: "Am Waldrand", version: 1, theme: 0, hp: 1.2, gold: 1, wood: 1, zones: null,
+    text: "Am Rand des Greiffenwalds regt sich etwas. Waldwichte und Graupelzwölfe kommen aus einem alten Portal und ziehen zum Tor. Halte sie mit Pfeiltürmen auf und verstelle ihnen mit Palisaden den Weg.",
+    start: { gold: 100, wood: 0, lives: 20 }, waves: [[1], [1], [2], [1], [2], [1], [2], [2]], towers: ["pfeil", "wall"],
+    lanes: [{ owner: 0, side: false, share: 1, points: [[0, 3], [15, 3], [4, 8], [19, 8]] }],
+    land: [
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      ".....o............t.",
+      ".tt..oo..........tt.",
+      "..t..............t..",
+      "....................",
+      "....................",
+      "....................",
+      ".........rr.........",
+      "....................",
+    ] },
+  raeuberfurt: { name: "Räuberfurt", version: 1, theme: 1, hp: 1.5, gold: 1, wood: 1, zones: null,
+    text: "An der Furt lauern Wegelagerer. Ihre Rüstung hält Pfeile ab, gegen Klingen hilft sie wenig. Der neue Klingenturm trifft alles, was dicht an ihm vorbeiläuft: Stell ihn in die Biegungen.",
+    start: { gold: 120, wood: 0, lives: 20 }, waves: [[1], [2], [3], [1], [3], [2], [3], [1], [2], [3]], towers: ["pfeil", "klinge", "wall"],
+    lanes: [{ owner: 0, side: false, share: 1, points: [[0, 9], [16, 9], [16, 3], [4, 3], [4, 6], [21, 6]] }],
+    land: [
+      "..........~~..........",
+      "..........~~..........",
+      "..........~~..........",
+      "..........==..........",
+      "..........~~..........",
+      ".t........~~.......o..",
+      "..........==..........",
+      "..........~~..........",
+      "..........~~......rr..",
+      "..........==..........",
+      "..tt......~~..........",
+      "..........~~..........",
+      "..........~~..........",
+    ] },
+};
 const mapOf = key => Object.hasOwn(LEVELS, key) ? LEVELS[key] : MAPS[key];
 const mapVersion = level => level === undefined ? MAP_VERSION : LEVELS[level].version;      // level: Schlüssel in LEVELS, ohne Angabe die Einzelkarte
 const LAST_WAVE = 30;         // im Schnellen Spiel und im Koop; mit Leveln siehe sim.lastWave

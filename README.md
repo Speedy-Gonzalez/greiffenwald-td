@@ -5,6 +5,13 @@ Tower Defense für einen Spieler oder im Koop für 2 bis 12 Spieler.
 ## Allein spielen
 `index.html` im Browser öffnen. `sim.js`, `net.js`, `sound.js` und `fonts/` müssen daneben liegen.
 
+Im Menü gibt es zwei Spielarten:
+
+- **Schnelles Spiel:** eine Karte mit 30 Wellen in drei Schwierigkeiten, alle Türme von Anfang an, nach dem Sieg endlos weiter.
+- **Kampagne:** kurze Level mit eigener Karte, ausgewählt auf einer Levelkarte (Maus oder Pfeiltasten und Eingabe). Ein Sieg öffnet das nächste Level und damit oft einen neuen Turm. Gesperrte Türme zeigt das Baumenü mit einem Schloss. Gewonnene Level lassen sich wiederholen, mit den Türmen dieses Levels. Bisher gibt es zwei Level als Entwurf.
+
+Beide haben einen eigenen Spielstand. Gespeichert wird im Browser, in der Kampagne ein angefangenes Level und welche Level gewonnen sind. Wer die Browserdaten löscht, fängt von vorn an.
+
 Escape bricht Bauen, Zielwahl oder Auswahl ab. Ist nichts davon aktiv, öffnet es das Menü, noch einmal Escape setzt das Spiel fort. Das gilt auch im Koop, dort läuft die Partie währenddessen weiter.
 
 ## Koop-Server starten
@@ -126,16 +133,17 @@ Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SO
 Nach Änderungen `SIM_VERSION` erhöhen, bei der Einzelkarte auch `MAP_VERSION`; ältere Spielstände bekommen ihre Türme dann erstattet.
 
 ## Level
-Die Level der geplanten Kampagne stehen als reine Daten in `LEVELS` in `sim.js`. Noch ist dort keines eingetragen, und im Menü gibt es sie noch nicht. Ein Level ist eine Karte wie in `MAPS` für einen Spieler, dazu kommen:
+Die Level der Kampagne stehen als reine Daten in `LEVELS` in `sim.js`, in der Reihenfolge, in der sie gespielt werden. Neu freigeschaltet ist, was in `towers` des Levels davor noch fehlt. Der Schlüssel eines Levels steht in Spielständen und im Fortschritt, also nicht umbenennen. Ein Level ist eine Karte wie in `MAPS` für einen Spieler, dazu kommen:
 
 | Feld | Bedeutung |
 |---|---|
+| `text` | Geschichte für die Levelkarte, zwei oder drei Sätze |
 | `start` | Gold, Holz und Leben zu Beginn |
 | `waves` | je Welle Gegnerart (Nummer in `WAVES`) und Stärke (so stark wie diese Welle im normalen Einzelspiel) |
 | `towers` | erlaubte Türme, andere lehnt die Simulation ab |
 | `version` | erhöhen, wenn sich `points` oder `land` ändern; ältere Spielstände bekommen ihre Türme dann erstattet |
 
-Die Gegnerstärke insgesamt regelt `hp`. Nach der letzten Welle ist ein Level gewonnen, einen Endlosmodus gibt es dort nicht. `sim.reset("normal", 1, { level: "name" })` startet eines. Ein Beispiel steht in `test/level.json`, die Tests prüfen Karte und Wege jedes Levels.
+Die Gegnerstärke insgesamt regelt `hp`. Nach der letzten Welle ist ein Level gewonnen, einen Endlosmodus gibt es dort nicht. `sim.reset("normal", 1, { level: "waldrand" })` startet eines. Nach Änderungen `SIM_VERSION` erhöhen. Die Tests prüfen Karte und Wege jedes Levels.
 
 ## Balancing messen
 `npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Im Koop zaubern die Bots und lehnen Prüfungen ab. `--zauber ohne,gemischt,meteor` und `--pruefung nie,eile,fell,horde` spielen dieselben Partien mit verschiedenen Einstellungen und stellen sie gegenüber. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.

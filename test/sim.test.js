@@ -353,6 +353,7 @@ test("Spielstand prüfen: ungültige werden erkannt, alte Karten bleiben gültig
 });
 
 /* ---- Level ---- */
+const CAMPAIGN = Object.keys(LEVELS);              // Reihenfolge der Kampagne
 LEVELS.probe = require("./level.json");            // gibt es nur in den Tests
 const inLevel = () => { const s = createSim(); s.reset("normal", 1, { level: "probe" }); return s; };
 const call = s => assert.equal(s.apply(0, { c: "ready", v: true }), null), run = (s, stop) => { for (let i = 0; i < 60 * 600 && !stop(); i++) s.step(); assert.ok(stop(), "hängt fest"); };
@@ -374,6 +375,11 @@ for (const id of Object.keys(LEVELS)) test(`Level ${id}: Karte, Wellen und Türm
     }
     assert.equal(leg, points.length - 2);
   });
+});
+
+test("Kampagne: Kein Level nimmt einen Turm wieder weg, jedes hat Namen und Geschichte", () => {
+  assert.ok(CAMPAIGN.length >= 2); assert.equal(new Set(CAMPAIGN.map(k => LEVELS[k].name)).size, CAMPAIGN.length);
+  CAMPAIGN.forEach((k, i) => { assert.ok(LEVELS[k].name && LEVELS[k].text.length > 40, k); if (i) for (const t of LEVELS[CAMPAIGN[i - 1]].towers) assert.ok(LEVELS[k].towers.includes(t), `${k}: ${t} fehlt`); });
 });
 
 test("Level: eigene Karte, Startwerte und Wellen, gewonnen nach der letzten, kein Endlosmodus", () => {
