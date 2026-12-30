@@ -105,6 +105,9 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 }
 #card button:hover, #card button.on { border-color: var(--gold); box-shadow: 0 0 0 1px #000, 0 0 10px #f4c54299; }
 #card button.poor canvas { filter: grayscale(1) brightness(.55); }
+#card button.locked { border-color: #4c4a40; cursor: default; }
+#card button.locked canvas { filter: grayscale(1); }
+#card button.locked .key { color: var(--muted); }
 #card canvas { width: 100%; height: 100%; display: block; }
 #card .key { position: absolute; left: 4px; top: 0; font-size: 14px; font-weight: 700; color: var(--gold); text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 #card .cost { position: absolute; right: 1px; bottom: 1px; padding: 0 4px; line-height: 1.2; background: #0b0f12cc; border-radius: 2px; font-size: 14px; font-weight: 700; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
@@ -143,6 +146,23 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 #sheet button small { display: block; font-weight: 500; color: var(--muted); font-size: 14px; }
 #sheet button:hover, #sheet button.main { border-color: var(--gold); }
 #sheet button:hover { background: linear-gradient(#5b5a42, #2b2a1c); }
+
+/* Levelkarte: gemalter Weg, darauf ein Knopf je Level */
+#chart { position: relative; height: 230px; margin: -22px -26px 14px; border-bottom: 2px solid #a8823f; }
+#chart canvas { display: block; width: 100%; height: 100%; }
+#chart h1 { position: absolute; left: 20px; top: 8px; margin: 0; font-size: 38px; }
+#sheet .node {
+  position: absolute; width: 42px; height: 42px; margin: -21px 0 0 -21px; padding: 0; border-radius: 50%; border: 2px solid #1a1408; text-align: center; font: 700 20px/38px var(--display); color: #241a04;
+  background: radial-gradient(circle at 40% 30%, #fff0b8, #e0a92c 60%, #8f6212); box-shadow: 0 0 0 2px #a8823f, 0 3px 8px #000;
+}
+#sheet .node.open { background: radial-gradient(circle at 40% 30%, #e4ffd0, #6fd04f 60%, #2f6f22); }
+#sheet .node.shut { background: radial-gradient(circle at 40% 30%, #7a8085, #3b454b 60%, #20262b); color: #c3c7bd; opacity: 1; }
+#sheet .node svg { width: 18px; height: 18px; vertical-align: -3px; }
+#sheet .node.on { box-shadow: 0 0 0 3px #fff3c0, 0 0 16px 4px #f4c542; }
+#sheet .node:hover:not(:disabled) { filter: brightness(1.12); }
+#sheet .node span { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); white-space: nowrap; padding: 0 6px; font: 700 14px/19px var(--body); color: var(--text); background: #0b0f12c9; border-radius: 3px; }
+#brief .k { color: var(--muted); }
+#brief p { margin-bottom: 8px; }
 
 #sheet input { width: 100%; padding: 8px 10px; font: inherit; color: var(--text); background: var(--pit); border: 1px solid #87693a; border-radius: 3px; user-select: text; -webkit-user-select: text; }
 #sheet label { flex: 1 1 200px; font-weight: 700; }
@@ -219,6 +239,7 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
   #sheet { width: min(760px, 100%); padding: 14px 22px; }
   #hero { width: calc(100% + 44px); height: 110px; object-fit: cover; margin: -14px -22px 10px; }
   #sheet h1 { font-size: 38px; margin-bottom: 6px; }
+  #chart { height: 170px; margin: -14px -22px 10px; } #sheet #chart h1 { font-size: 30px; margin: 0; top: 4px; }
   #sheet p { margin-bottom: 8px; line-height: 1.25; }
   #sheet .row { margin-top: 9px; }
   #sheet button { padding: 6px 12px; line-height: 1.25; }
@@ -1060,7 +1081,7 @@ const id = (x, y) => y * W + x;
 const isTower = o => !!o && o.lvl !== undefined, myTower = o => isTower(o) && mayUse(me, o);
 
 const sim = createSim({
-  save() { if (!coop() && S.timer !== null && !S.over) store.set("-save", sim.saveData()); },   // nur in der Bauphase
+  save() { if (!coop() && S.timer !== null && !S.over) store.set(saveKey(), sim.saveData()); },   // nur in der Bauphase
   built(t) { t.born = performance.now(); pending = pending.filter(p => p.x !== t.x || p.y !== t.y); puff(t.x, t.y, "#b9a67c", 10); smoke(t.x, t.y + 0.2, "#a39271", 5, 0.16); sfx("build", t); },
   upgraded(t) { t.born = performance.now() - 150; puff(t.x, t.y, "#f4c542", 18, true); flash(t.x, t.y - 0.2, 1.2, "#f4c542"); sfx("upgrade", t); },
   sold(t) { puff(t.x, t.y, "#888", 12); sfx("sell", t); },
@@ -1151,11 +1172,25 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(KEY + k)); } catch { return null; } },
   set(k, v) { try { v === null ? localStorage.removeItem(KEY + k) : localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* ohne Speicher spielbar */ } },
 };
+// Schnelles Spiel und Kampagne haben getrennte Spielstände
+const inLevel = () => !coop() && !!sim.map.waves, saveKey = () => inLevel() ? "-level" : "-save";
 // Gespeichertes Spiel oder null; ein ungültiges wird verworfen
-function savedGame() {
-  const d = store.get("-save"); if (validSave(d)) return d;
-  store.set("-save", null); return null;
+function savedGame(key = "-save") {
+  const d = store.get(key); if (validSave(d) && (d.level !== undefined) === (key === "-level")) return d;
+  store.set(key, null); return null;
 }
+// Fortschritt der Kampagne: Schlüssel der gewonnenen Level. Was nicht dazu passt, wird überlesen. Ohne Speicher gilt er bis zum Neuladen
+const wonSet = new Set(), levelKeys = Object.keys(LEVELS);
+function wonLevels() {
+  const d = store.get("-kampagne"), list = d && Array.isArray(d.won) ? d.won : [];
+  for (const k of levelKeys) if (list.includes(k)) wonSet.add(k);
+  return wonSet;
+}
+function winLevel(key) { wonLevels().add(key); store.set("-kampagne", { won: [...wonSet] }); }
+const levelOpen = key => { const i = levelKeys.indexOf(key), w = wonLevels(); return i === 0 || w.has(key) || w.has(levelKeys[i - 1]); };
+// Türme, die es im Level davor noch nicht gab
+const newTowers = key => { const before = LEVELS[levelKeys[levelKeys.indexOf(key) - 1]]; return LEVELS[key].towers.filter(t => !before || !before.towers.includes(t)); };
+const levelNo = key => levelKeys.indexOf(key) + 1;
 
 /* ============================ Ton ============================ */
 // Geräusche und Menümusik stehen in sound.js
@@ -1887,7 +1922,9 @@ function renderDock() {
 }
 $("vote").onclick = e => { const b = e.target.closest("[data-vote]"); if (!b) return; sound.play("ui"); act({ c: "vote", k: +b.dataset.vote }); if (e.detail) b.blur(); };
 
-function setMode(m) { mode = m; casting = false; drag = null; mark(m || !sel ? [] : [sel]); refreshPreview(); sendCursor(); cv.style.cursor = m ? "crosshair" : "default"; ui(true); }
+const locked = type => !!sim.map.towers && !sim.map.towers.includes(type);
+const lockedText = type => { const k = levelKeys.find(k => newTowers(k).includes(type)); return k ? `Gibt es ab Level ${levelNo(k)}, ${LEVELS[k].name}.` : "Gibt es in der Kampagne noch nicht."; };
+function setMode(m) { if (m && locked(m)) return fail(`${TOWERS[m].name}: ${lockedText(m)}`); mode = m; casting = false; drag = null; mark(m || !sel ? [] : [sel]); refreshPreview(); sendCursor(); cv.style.cursor = m ? "crosshair" : "default"; ui(true); }
 function refreshPreview() {
   preview = null;
   if (!mode || !hover) return;
@@ -1906,6 +1943,7 @@ function glyph(g, kind) {
   if (kind === "U") poly(g, "#6fd04f", 0, -0.42, 0.36, 0, 0.14, 0, 0.14, 0.38, -0.14, 0.38, -0.14, 0, -0.36, 0);
   if (kind === "V") { ell(g, 0, 0, 0.32, 0.32, "#a87a14"); ell(g, -0.02, -0.03, 0.27, 0.27, "#f4c542"); g.fillStyle = "#5c4208"; g.font = "700 0.4px serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("G", -0.02, 0); }
   if (kind === "T") { g.strokeStyle = "#ff6b52"; g.beginPath(); g.arc(0, 0, 0.26, 0, 6.2832); g.stroke(); g.beginPath(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x * 0.14, y * 0.14); g.lineTo(x * 0.42, y * 0.42); } g.stroke(); }
+  if (kind === "Schloss") { g.strokeStyle = "#d8d2c0"; g.beginPath(); g.arc(0, -0.08, 0.15, Math.PI, 0); g.lineTo(0.15, 0.06); g.moveTo(-0.15, -0.08); g.lineTo(-0.15, 0.06); g.stroke(); poly(g, "#d8d2c0", -0.25, 0.02, 0.25, 0.02, 0.25, 0.38, -0.25, 0.38); poly(g, "#3a3428", -0.035, 0.12, 0.035, 0.12, 0.035, 0.28, -0.035, 0.28); }
   if (kind === "Esc") { g.strokeStyle = "#ff6b52"; g.beginPath(); g.moveTo(-0.25, -0.25); g.lineTo(0.25, 0.25); g.moveTo(0.25, -0.25); g.lineTo(-0.25, 0.25); g.stroke(); }
 }
 function cardButton(key, label, paint, cost, onclick, tip) {
@@ -1957,7 +1995,10 @@ function renderCard() {
       list.push(cardButton("V", "Alle verkaufen", pic("V"), null, () => runCommand("V"), () => `<h2>Alle verkaufen (V)</h2><p>Bringt <b class="gold">${group.reduce((n, t) => n + sellValue(t), 0)} Gold</b>. Zur Sicherheit zweimal drücken.</p>`));
       list.push(cardButton("Esc", "Markierung aufheben", pic("Esc"), null, () => { mark([]); ui(true); }, () => `<h2>Markierung aufheben (Esc)</h2>`));
     } else {
-      for (const type of TYPES) { const d = TOWERS[type], b = cardButton(d.key, d.name, g => drawTower(g, type, 0, -0.6, 0, 0.4), d, () => setMode(mode === type ? null : type), () => towerTip(type)); if (mode === type) b.classList.add("on"); list.push(b); }
+      for (const type of TYPES) if (locked(type)) {
+        const d = TOWERS[type], b = cardButton(d.key, `${d.name}, gesperrt`, g => { drawTower(g, type, 0, -0.6, 0, 0.4); g.fillStyle = "#0b0f12b0"; g.fillRect(-1, -1, 2, 2); g.translate(0, -0.22); glyph(g, "Schloss"); }, null, () => setMode(type), () => `<h2>${d.name}: gesperrt</h2><p>${lockedText(type)}</p><p>${d.text}</p>`);
+        b.classList.add("locked"); b.setAttribute("aria-disabled", "true"); list.push(b);
+      } else { const d = TOWERS[type], b = cardButton(d.key, d.name, g => drawTower(g, type, 0, -0.6, 0, 0.4), d, () => setMode(mode === type ? null : type), () => towerTip(type)); if (mode === type) b.classList.add("on"); list.push(b); }
       if (mode) list.push(cardButton("Esc", "Bauen beenden", g => { g.translate(0, -0.22); glyph(g, "Esc"); }, null, () => setMode(null), () => `<h2>Bauen beenden (Esc)</h2><p>Geht auch mit Rechtsklick.</p>`));
     }
     $("card").replaceChildren(...(tower || group.length ? inSlots(list) : list));
@@ -2025,8 +2066,8 @@ function ui() {
 }
 
 /* ============================ Menü ============================ */
-let menuView = "";                      // "lobby", "result", "coop" oder leer
-function openMenu(html, name = "") { menuView = name; inMenu = true; $("sheet").innerHTML = (name === "lobby" ? "" : '<canvas id="hero" width="1100" height="300" aria-hidden="true"></canvas>') + html; $("menu").hidden = false; sound.music(true); }
+let menuView = "";                      // "lobby", "result", "coop", "campaign" oder leer
+function openMenu(html, name = "") { menuView = name; inMenu = true; $("sheet").innerHTML = (name === "lobby" || name === "campaign" ? "" : '<canvas id="hero" width="1100" height="300" aria-hidden="true"></canvas>') + html; $("menu").hidden = false; sound.music(true); }
 function closeMenu() { menuView = ""; inMenu = false; $("menu").hidden = true; sound.music(false); ui(true); }
 // Bestleistung je Schwierigkeit; "-best" ist das frühere Format mit nur einem Eintrag
 function bests() {
@@ -2034,26 +2075,74 @@ function bests() {
   if (old && DIFFS[old.diff]) b[old.diff] = Math.max(b[old.diff] || 0, +old.wave || 0);
   return b;
 }
-// Ein neues Spiel verwirft das alte: dann erst nach zweitem Klick starten
-function chooseDiff(b) {
-  const loses = savedGame() || (started && !S.over && (S.wave || S.towers.length));
-  if (!loses || b.dataset.sure) return start(b.dataset.diff);
+// Ein neues Spiel verwirft das alte derselben Art: dann erst nach zweitem Klick starten
+const running = () => started && !S.over;
+function sure(b, loses, what) {
+  if (!loses || b.dataset.sure) return true;
   for (const o of $("sheet").querySelectorAll("[data-sure]")) disarm(o);
-  b.dataset.sure = "1"; b.querySelector("small").innerHTML = '<span class="bad">Noch einmal klicken: Das bisherige Spiel geht verloren</span>';
-  setTimeout(() => disarm(b), 4000);
+  const s = b.querySelector("small"); b.dataset.sure = "1"; b.dataset.note = s.textContent; s.innerHTML = `<span class="bad">Noch einmal klicken: ${what} geht verloren</span>`;
+  setTimeout(() => disarm(b), 4000); return false;
 }
-function disarm(b) { delete b.dataset.sure; b.querySelector("small").textContent = DIFFS[b.dataset.diff].note; }
+function disarm(b) { if (!b.dataset.sure) return; delete b.dataset.sure; b.querySelector("small").textContent = b.dataset.note; }
+const begun = () => S.wave || S.towers.length;
+function chooseDiff(b) { if (sure(b, savedGame() || (running() && !inLevel() && begun()), "Das bisherige Spiel")) start(b.dataset.diff); }
+function chooseLevel(b) {
+  const key = b.dataset.level, d = savedGame("-level"), old = running() && inLevel() && begun() ? S.map : d && d.level; if (!levelOpen(key)) return;
+  if (sure(b, old, old && `Dein Stand in „${LEVELS[old].name}“`)) start("normal", key);
+}
 const diffButtons = () => Object.entries(DIFFS).map(([k, d]) => `<button type="button" data-diff="${k}">${d.name}<small>${d.note}</small></button>`).join("");
-const newGame = () => `<p style="margin:14px 0 0">Neues Spiel:</p><div class="row" style="margin-top:6px">${diffButtons()}</div>`;   // gibt es schon ein Spiel, sähen die Knöpfe sonst wie dessen Einstellung aus
+const newGame = (title = "Neues Schnelles Spiel:") => `<p style="margin:14px 0 0">${title}</p><div class="row" style="margin-top:6px">${diffButtons()}</div>`;   // gibt es schon ein Spiel, sähen die Knöpfe sonst wie dessen Einstellung aus
 function mainMenu() {
-  const s = savedGame(), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), running = started && !S.over;
+  const s = savedGame(), best = bests(), top = Object.keys(DIFFS).filter(k => best[k]), run = running(), level = run && inLevel(), camp = savedGame("-level"), done = wonLevels().size;
   openMenu(`<h1>Greiffenwald-TD</h1>
     <p>Aus dem Portal kommen 30 Wellen. Sie laufen über drei Runen zum Tor und dabei dreimal über den Fluss. Deine Türme bilden das Labyrinth: Versperre einer Brücke den Zugang, und die Gegner müssen einen Umweg nehmen.</p>
     <p>Achte auf den Rüstungstyp der nächsten Welle. Übriges Gold bringt nach jeder Welle 5% Zinsen, Bosse lassen Holz für die stärksten Ausbauten fallen.</p>
     ${top.length ? `<p class="gold">Bestleistung: ${top.map(k => `${DIFFS[k].name} Welle ${+best[k]}`).join(" · ")}</p>` : ""}
-    ${running ? `<div class="row"><button type="button" class="main" data-act="resume">Weiterspielen</button></div>` : s ? `<div class="row"><button type="button" class="main" data-act="load">Spiel fortsetzen<small>${DIFFS[s.diff].name}, nach Welle ${+s.wave}, ${+s.lives} Leben</small></button></div>` : ""}
-    ${running || s ? newGame() : `<div class="row">${diffButtons()}</div>`}
-    <div class="row"><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
+    ${run || s ? `<div class="row">${run ? `<button type="button" class="main" data-act="resume">Weiterspielen<small>${level ? `Kampagne, Level ${levelNo(S.map)}: ${sim.map.name}` : `Schnelles Spiel, ${DIFFS[S.diff].name}`}</small></button>` : ""}${s && (!run || level) ? `<button type="button" class="${run ? "" : "main"}" data-act="load">Schnelles Spiel fortsetzen<small>${DIFFS[s.diff].name}, nach Welle ${+s.wave}, ${+s.lives} Leben</small></button>` : ""}</div>` : ""}
+    ${newGame(s || run && !level ? undefined : "Schnelles Spiel:")}
+    <div class="row"><button type="button" data-act="campaign">Kampagne<small>${camp ? `Angefangen: Level ${levelNo(camp.level)}, ${LEVELS[camp.level].name}` : done ? `${done} von ${levelKeys.length} Leveln gewonnen` : "Kurze Level, nach und nach neue Türme"}</small></button><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
+}
+/* ---- Kampagne: Levelkarte ---- */
+// Platz von Level i auf der Karte in Prozent. Der Weg reicht für mindestens sechs Level und verliert sich danach im Wald
+const nodeAt = i => [(i + 0.6) * 100 / Math.max(6.2, levelKeys.length + 0.2), 60 + 11 * Math.sin(i * 1.9 + 0.4)];
+let picked = null;                     // auf der Karte gewähltes Level
+function campaignMenu(pick) {
+  const w = wonLevels(), d = savedGame("-level"), now = running() && inLevel() ? S.map : null;
+  picked = pick || now || (d && d.level) || levelKeys.find(k => !w.has(k) && levelOpen(k)) || levelKeys[0];
+  openMenu(`<div id="chart"><canvas aria-hidden="true"></canvas><h1>Kampagne</h1>${levelKeys.map((k, i) => {
+    const state = w.has(k) ? "won" : levelOpen(k) ? "open" : "shut", [x, y] = nodeAt(i);
+    return `<button type="button" class="node ${state}" data-node="${k}" style="left:${x}%;top:${y}%" aria-label="Level ${i + 1}, ${LEVELS[k].name}, ${{ won: "gewonnen", open: "offen", shut: "gesperrt" }[state]}"${state === "shut" ? ` disabled title="Gewinne zuerst Level ${i}"` : ""}>${state === "shut" ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor"/></svg>' : i + 1}<span>${state === "won" ? "✓ " : ""}${LEVELS[k].name}</span></button>`;
+  }).join("")}</div><div id="brief" aria-live="polite"></div>`, "campaign");
+  briefing(); $("sheet").querySelector(`[data-node="${picked}"]`).focus({ preventScroll: true });
+}
+function briefing() {                  // Beschreibung des gewählten Levels
+  const m = LEVELS[picked], now = running() && inLevel() ? S.map : null, d = now ? null : savedGame("-level"), here = now === picked, saved = !!d && d.level === picked;
+  const foes = [...new Set(m.waves.map(([kind]) => kind))].map(k => waveInfo(1, k)), fresh = newTowers(picked);
+  for (const b of $("sheet").querySelectorAll("[data-node]")) { b.classList.toggle("on", b.dataset.node === picked); b.setAttribute("aria-pressed", b.dataset.node === picked); }
+  $("brief").innerHTML = `<h2>Level ${levelNo(picked)}: ${m.name}</h2><p>${m.text}</p>
+    <p><span class="k">${m.waves.length} Wellen:</span> ${foes.map(f => `${f.name} <span class="k">(${traits(f).join(", ")})</span>`).join(", ")}</p>
+    ${fresh.length ? `<p><span class="k">${fresh.length > 1 ? "Neue Türme" : "Neuer Turm"}:</span> <b class="gold">${fresh.map(t => TOWERS[t].name).join(", ")}</b></p>` : ""}
+    <div class="row">${here ? `<button type="button" class="main" data-act="resume">Weiterspielen<small>Welle ${S.wave} von ${m.waves.length}</small></button>` : saved ? `<button type="button" class="main" data-act="loadlevel">Fortsetzen<small>nach Welle ${+d.wave}, ${+d.lives} Leben</small></button>` : ""}
+    <button type="button" class="${here || saved ? "" : "main"}" data-level="${picked}">${here || saved ? "Neu beginnen" : "Level starten"}<small>${m.start.lives} Leben, ${m.start.gold} Gold</small></button><button type="button" data-act="main">Zurück<small>zum Hauptmenü</small></button></div>`;
+}
+// Gemalt wird nur, wenn sich die Größe ändert
+let chartTrees = null;
+function paintChart() {
+  const c = $("chart") && $("chart").firstChild; if (!c) return;
+  const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr); if (!w || !h || (c.width === w && c.height === h)) return;
+  c.width = w; c.height = h; const g = c.getContext("2d"), u = h / 100, R = rng(7);
+  g.fillStyle = lin(g, 0, 0, 0, h, "#2c3a2a", "#3d5230", "#2b3b22"); g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 70; i++) { g.globalAlpha = 0.1; ell(g, R() * w, R() * h, (8 + R() * 22) * u, (4 + R() * 8) * u, R() < 0.5 ? "#7d9150" : "#1a2616"); } g.globalAlpha = 1;
+  const n = Math.max(6, levelKeys.length), pts = [[-2, 66], ...Array.from({ length: n }, (_, i) => nodeAt(i)), [104, 52]].map(([x, y]) => [x * w / 100, y * h / 100]);
+  const trail = (from, to) => { g.beginPath(); g.moveTo(...pts[from]); for (let i = from; i < to; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], m = (ax + bx) / 2; g.bezierCurveTo(m, ay, m, by, bx, by); } g.stroke(); };
+  g.lineCap = "round"; g.strokeStyle = "#1d2415"; g.lineWidth = 11 * u; trail(0, n + 1); g.strokeStyle = "#806440"; g.lineWidth = 8 * u; trail(0, n + 1);
+  const reached = levelKeys.filter(levelOpen).length; g.strokeStyle = "#e2bd72"; g.lineWidth = 2.4 * u; g.setLineDash([5 * u, 6 * u]); trail(0, reached); g.setLineDash([]);
+  chartTrees = chartTrees || Array.from({ length: 5 }, (_, i) => { const kind = i < 3 ? "fir" : "oak"; return bake(48, [-1, -2.2, 2, 2.6], g => paintPlant(g, kind, i + 3, THEMES[0]), 1, false).c; });
+  const spots = Array.from({ length: 150 }, () => [R() * w, R() * h * 1.12, R(), (R() * 5) | 0]).filter(([x, y]) => (y < 0.36 * h ? x > 0.44 * w : true) && pts.every(([a, b], i) => Math.abs(x - a) > 21 * u || y < b - 12 * u || y > b + 46 * u) && !near(x, y)).sort((a, b) => a[1] - b[1]);
+  function near(x, y) { for (let i = 0; i < pts.length - 1; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1]; if (x >= ax && x <= bx) { const t = smooth(ax, bx, x), py = ay + (by - ay) * t; return y > py - 7 * u && y < py + 30 * u; } } return false; }
+  for (const [x, y, r, k] of spots) { const z = (9 + r * 4) * u; g.drawImage(chartTrees[k], x - z, y - 2.2 * z, 2 * z, 2.6 * z); }
+  // Hinter dem letzten Level liegt Nebel
+  const from = (nodeAt(levelKeys.length - 1)[0] + 7) * w / 100, fog = g.createLinearGradient(from, 0, Math.min(w, from + 0.3 * w), 0); fog.addColorStop(0, "#1a221d00"); fog.addColorStop(1, "#1a221dd0"); g.fillStyle = fog; g.fillRect(from, 0, w - from, h);
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
 function start(diff, level) { quitNet(); S = sim.reset(diff, 1, { level }); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
@@ -2061,13 +2150,23 @@ function begin() { FX = []; DECALS = []; pending = []; mark([]); drag = mode = n
 function finish(won) {
   mode = null; casting = false; sound.play(won ? "win" : "lose");
   if (coop()) { return resultMenu(); }
-  store.set("-save", null);
-  const reached = won || S.wave < 1 ? S.wave : S.wave - 1, best = bests(), level = !!sim.map.waves;      // Bestleistung und Endlosmodus gibt es nur im Schnellen Spiel
-  if (!level && reached > (best[S.diff] || 0)) store.set("-bests", { ...best, [S.diff]: reached });
+  store.set(saveKey(), null);
+  if (inLevel()) return levelResult(won);
+  const reached = won || S.wave < 1 ? S.wave : S.wave - 1, best = bests();
+  if (reached > (best[S.diff] || 0)) store.set("-bests", { ...best, [S.diff]: reached });
   openMenu(`<h1>${won ? "Sieg!" : "Das Tor ist gefallen"}</h1>
-    <p>${won ? `${level ? "Alle Wellen sind überstanden" : "Der Greiffenkönig ist geschlagen"}, das Tor steht mit ${S.lives} Leben.` : `Du hast ${reached} ${reached === 1 ? "Welle" : "Wellen"} überstanden.`} ${S.kills} Gegner besiegt.</p>
-    ${won && !level ? `<div class="row"><button type="button" class="main" data-act="endless">Endlos weiterspielen<small>Die Wellen werden immer stärker</small></button></div>` : ""}
-    ${newGame()}`);
+    <p>${won ? `Der Greiffenkönig ist geschlagen, das Tor steht mit ${S.lives} Leben.` : `Du hast ${reached} ${reached === 1 ? "Welle" : "Wellen"} überstanden.`} ${S.kills} Gegner besiegt.</p>
+    ${won ? `<div class="row"><button type="button" class="main" data-act="endless">Endlos weiterspielen<small>Die Wellen werden immer stärker</small></button></div>` : ""}
+    ${newGame()}
+    <div class="row"><button type="button" data-act="main">Hauptmenü</button></div>`);
+}
+function levelResult(victory) {
+  const key = S.map, first = victory && !wonLevels().has(key), next = levelKeys[levelNo(key)], fresh = first && next ? newTowers(next) : [], past = Math.max(0, S.wave - 1); if (victory) winLevel(key);
+  openMenu(`<h1>${victory ? "Sieg!" : "Das Tor ist gefallen"}</h1>
+    <p><b class="gold">Level ${levelNo(key)}: ${sim.map.name}.</b> ${victory ? `Alle Wellen sind überstanden, das Tor steht mit ${S.lives} Leben.` : `Du hast ${past} von ${sim.lastWave} Wellen überstanden.`} ${S.kills} Gegner besiegt.</p>
+    ${fresh.length ? `<p>Freigeschaltet: <b class="gold">${fresh.map(t => TOWERS[t].name).join(", ")}</b></p>` : ""}
+    ${victory && next ? `<p><b>Level ${levelNo(next)}: ${LEVELS[next].name}.</b> ${LEVELS[next].text}</p>` : victory ? "<p>Das war das letzte Level. Weitere folgen.</p>" : ""}
+    <div class="row">${victory && next ? `<button type="button" class="main" data-level="${next}">Nächstes Level<small>${LEVELS[next].name}</small></button>` : ""}<button type="button" class="${victory ? "" : "main"}" data-level="${key}">${victory ? "Noch einmal" : "Erneut versuchen"}<small>${sim.map.name}</small></button><button type="button" class="${victory && !next ? "main" : ""}" data-act="campaign">Zur Levelkarte<small>${wonLevels().size} von ${levelKeys.length} Leveln gewonnen</small></button></div>`);
 }
 
 /* ---- Gemeinsam spielen ---- */
@@ -2163,12 +2262,22 @@ function resultMenu() {
     <div class="row">${host && won ? `<button type="button" class="main" data-act="endless">Endlos weiterspielen<small>Die Wellen werden immer stärker</small></button>` : ""}${host ? `<button type="button" class="${won ? "" : "main"}" data-act="again">Zurück in die Lobby</button>` : ""}<button type="button" data-act="leave">Partie verlassen</button></div>`, "result");
   crew($("crew"));
 }
+// Spielstand laden: "-save" oder "-level"
+function load(key) {
+  const d = savedGame(key); if (!d) return key === "-level" ? campaignMenu() : mainMenu();
+  quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== mapVersion(d.level)) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold");
+}
 const MENU = {
+  load: () => load("-save"), loadlevel: () => load("-level"), campaign: () => campaignMenu(),
   coop: () => coopMenu(), main: () => mainMenu(), create: () => enter("create"), join: () => enter("join"),
   leave: () => { net.leave(); stopCoop(); mainMenu(); }, go: () => net.send({ m: "start" }), again: () => net.send({ m: "again" }),
   copy: b => { const i = $("iLink"), ok = () => { b.textContent = "Kopiert ✓"; }; i.select(); if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(ok, () => {}); else if (document.execCommand("copy")) ok(); },
 };
-$("sheet").onkeydown = e => { if (e.key === "Enter" && e.target.matches("#iName, #iCode")) enter($("iCode").value.trim() ? "join" : "create"); };
+$("sheet").onkeydown = e => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (step && e.target.dataset.node) { const all = [...$("sheet").querySelectorAll("[data-node]:enabled")], o = all[all.indexOf(e.target) + step]; e.preventDefault(); if (o) { o.focus(); o.click(); } return; }
+  if (e.key === "Enter" && e.target.matches("#iName, #iCode")) enter($("iCode").value.trim() ? "join" : "create");
+};
 $("sheet").onchange = e => { if (e.target.id === "iSpell") return net.send({ m: "spell", spell: e.target.value }); if (e.target.dataset.swap) net.send({ m: "swap", p: +e.target.dataset.swap, to: +e.target.value }); };
 $("sheet").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -2176,7 +2285,8 @@ $("sheet").onclick = e => {
   if (MENU[b.dataset.act]) return MENU[b.dataset.act](b);
   if (b.dataset.rdiff) return net.send({ m: "diff", diff: b.dataset.rdiff });
   if (b.dataset.diff) chooseDiff(b);
-  else if (b.dataset.act === "load") { const d = savedGame(); if (!d) return mainMenu(); quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== mapVersion(d.level)) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
+  else if (b.dataset.level) chooseLevel(b);
+  else if (b.dataset.node) { picked = b.dataset.node; briefing(); }
   else if (b.dataset.act === "resume") closeMenu();
   else if (b.dataset.act === "endless") act({ c: "endless" });
 };
@@ -2265,7 +2375,7 @@ cv.ondblclick = e => {                   // alle eigenen Türme derselben Art, S
 const togglePause = () => { if (coop()) return net.send({ m: "pause", v: !paused }); paused = !paused; ui(true); }, cycleSpeed = () => { if (coop()) return net.send({ m: "speed", v: speed % 3 + 1 }); speed = speed % 3 + 1; ui(true); };
 const toggleSound = () => { if (woke && !muted) { woke = false; return ui(true); } muted = !muted; sound.mute(muted); store.set("-mute", muted); ui(true); };
 $("bPause").onclick = togglePause; $("bSpeed").onclick = cycleSpeed; $("bSound").onclick = $("mSound").onclick = toggleSound; $("bGfx").onclick = cycleGfx;
-const gameMenu = () => { if (coop()) pauseMenu(); else mainMenu(); };
+const gameMenu = () => { if (coop()) pauseMenu(); else if (running() && inLevel()) campaignMenu(); else mainMenu(); };
 $("bMenu").onclick = () => { if (!inMenu) gameMenu(); };
 function escape() {                    // erst abbrechen, was gerade läuft, dann das Menü öffnen. Zurück geht es nur, wo auch „Weiterspielen“ steht
   if (inMenu) { if ($("sheet").querySelector('[data-act="resume"]')) closeMenu(); return; }
@@ -2302,7 +2412,7 @@ function frame(now) {
   if (joined) net.advance(dt, speed);          // im Koop gibt der Server den Takt vor
   else if (!paused && !inMenu) { acc += dt * speed; while (acc >= 1 / 60) { sim.step(); acc -= 1 / 60; if (S.over) { acc = 0; break; } } }
   tuneGfx(gap);
-  stepZoom(dt); scrollCam(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) paintHero(now);
+  stepZoom(dt); scrollCam(dt); draw(now); drawMini(now); paintPortrait(now); if (inMenu) { paintHero(now); paintChart(); }
   if (now - lastUi > 120) { lastUi = now; if (mode) refreshPreview(); ui(); }
   requestAnimationFrame(frame);
 }

@@ -87,6 +87,14 @@ test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
+// Spult die laufende Welle vor, alle Gegner fallen sofort. true: Es ist wieder Bauzeit
+const clearWave = page => page.evaluate(() => { for (let i = 0; i < 60 * 300 && (S.spawn || S.creeps.length) && !S.over; i++) { for (const c of S.creeps) { c.hp = 0; c.dotT = c.dots = 1; } sim.step(); } for (let i = 0; i < 2 && !S.over; i++) sim.step(); return S.timer !== null; });
+// Ruft und räumt alle Wellen, bis das Level gewonnen ist
+async function winLevel(page) {
+  while (!await page.evaluate(() => { if (!S.over) { paused = true; act({ c: "ready", v: true }); } return S.over; })) await clearWave(page);
+  assert.match(await page.textContent("#sheet"), /Sieg!/);
+}
+
 // Das Testlevel gibt es im Spiel nicht: Es wird beim Ausliefern an sim.js angehängt
 test("Level: eigene Karte, Wellenzahl, Vorschau und Gelände, Speichern, Sieg ohne Endlosmodus", { skip }, async t => {
   const page = await open(t, base), read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
@@ -104,14 +112,77 @@ test("Level: eigene Karte, Wellenzahl, Vorschau und Gelände, Speichern, Sieg oh
   }), true, "Gelände aus dem Hintergrund-Thread weicht ab");
 
   await build(page, "Q", "pfeil"); assert.match(await page.evaluate(() => act({ c: "build", t: "klinge", x: 7, y: 5 })), /nicht verfügbar/);
-  const clear = () => page.evaluate(() => { for (let i = 0; i < 60 * 300 && (S.spawn || S.creeps.length) && !S.over; i++) { for (const c of S.creeps) { c.hp = 0; c.dotT = c.dots = 1; } sim.step(); } for (let i = 0; i < 2 && !S.over; i++) sim.step(); return S.timer !== null; });
+  const clear = () => clearWave(page);
   await page.evaluate(() => { paused = true; act({ c: "ready", v: true }); }); assert.ok(await clear());
-  await page.reload(); await page.click('[data-act="load"]'); now = await shown(); assert.equal(now.wave, "1 / 4"); assert.deepEqual(now.size, [16, 10]); assert.equal((await state(page)).towers.length, 1);
+  await page.reload(); await page.click('[data-act="campaign"]'); await page.click('[data-act="loadlevel"]'); now = await shown(); assert.equal(now.wave, "1 / 4"); assert.deepEqual(now.size, [16, 10]); assert.equal((await state(page)).towers.length, 1);
 
   for (let n = 2; n <= 4; n++) { await page.evaluate(() => { paused = true; act({ c: "ready", v: true }); }); await clear(); }
   assert.match(await page.textContent("#sheet"), /Sieg!.*Alle Wellen sind überstanden/s); assert.equal(await page.locator('[data-act="endless"]').count(), 0); assert.deepEqual(await page.evaluate(() => bests()), { normal: 2 });
-  await page.click('[data-diff="normal"]'); now = await shown(); assert.equal(now.wave, "0 / 30"); assert.deepEqual(now.size, [26, 14]);
+  await page.click('[data-act="campaign"]'); await page.click('[data-act="main"]'); await page.click('[data-diff="normal"]'); now = await shown(); assert.equal(now.wave, "0 / 30"); assert.deepEqual(now.size, [26, 14]);
   assert.ok(await page.evaluate(() => painters.length > 0)); assert.deepEqual(page.errors, []);
+});
+
+test("Kampagne: Level gewinnen, nächstes Level und Turm frei, Fortschritt übersteht Neuladen", { skip }, async t => {
+  const page = await open(t, base), node = k => page.locator(`[data-node="${k}"]`), towers = () => page.evaluate(() => { ui(true); return [...document.querySelectorAll("#card button:not(.locked)")].map(b => b.getAttribute("aria-label")); });
+  await page.click('[data-act="campaign"]');
+  assert.match(await node("waldrand").getAttribute("aria-label"), /offen/); assert.match(await node("raeuberfurt").getAttribute("aria-label"), /gesperrt/); assert.ok(await node("raeuberfurt").isDisabled());
+  assert.match(await page.textContent("#brief"), /Am Waldrand.*Greiffenwalds.*8 Wellen:.*Waldwichte \(Leichte Rüstung\).*Neue Türme:.*Pfeilturm, Palisade/s);
+  await page.evaluate(() => chooseLevel({ dataset: { level: "raeuberfurt" } })); assert.ok(await page.isVisible("#menu"), "gesperrtes Level startet nicht");
+
+  await page.click('[data-level="waldrand"]'); assert.deepEqual(await towers(), ["Pfeilturm (Q)", "Palisade (Y)"]); assert.equal(await page.locator("#card button.locked").count(), 7);
+  await page.keyboard.press("w"); assert.equal(await page.evaluate(() => mode), null); assert.match(await page.textContent("#log"), /Klingenturm: Gibt es ab Level 2, Räuberfurt/);
+  await page.click('#card button[aria-label="Klingenturm, gesperrt (W)"]', { force: true }); assert.equal(await page.evaluate(() => mode), null);
+  await build(page, "Q", "pfeil"); await page.keyboard.press("Escape"); assert.match(await page.textContent("#brief"), /Weiterspielen/); await page.keyboard.press("Escape"); assert.ok(await page.isHidden("#menu"));
+
+  // Verloren: noch einmal oder zurück zur Karte, freigeschaltet ist nichts
+  await page.evaluate(() => { S.wave = 3; S.lives = 0; S.over = true; finish(false); }); assert.match(await page.textContent("#sheet"), /Das Tor ist gefallen.*2 von 8 Wellen/s); assert.equal(await page.locator('[data-level="raeuberfurt"]').count(), 0);
+  await page.click('[data-act="campaign"]'); assert.ok(await node("raeuberfurt").isDisabled()); await page.click('[data-level="waldrand"]'); assert.deepEqual(await page.evaluate(() => [S.map, S.wave, S.towers.length]), ["waldrand", 0, 0]);
+
+  await winLevel(page); assert.match(await page.textContent("#sheet"), /Freigeschaltet: Klingenturm/); assert.deepEqual(await page.evaluate(() => store.get("-kampagne")), { won: ["waldrand"] });
+  await page.reload(); await page.click('[data-act="campaign"]'); assert.match(await node("waldrand").getAttribute("aria-label"), /gewonnen/); assert.match(await page.textContent("#brief"), /Räuberfurt.*Neuer Turm:.*Klingenturm/s);
+  await node("waldrand").click(); await page.click('[data-level="waldrand"]'); await winLevel(page); assert.doesNotMatch(await page.textContent("#sheet"), /Freigeschaltet/, "nur beim ersten Mal");
+  await page.click('[data-level="raeuberfurt"]'); assert.deepEqual(await towers(), ["Pfeilturm (Q)", "Klingenturm (W)", "Palisade (Y)"]); await build(page, "W", "klinge");
+  await winLevel(page); assert.match(await page.textContent("#sheet"), /letzte Level/); assert.deepEqual(await page.evaluate(() => [store.get("-kampagne"), store.get("-level"), bests()]), [{ won: ["waldrand", "raeuberfurt"] }, null, {}]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Kampagne und Schnelles Spiel haben getrennte Spielstände", { skip }, async t => {
+  const page = await open(t, base), saves = () => page.evaluate(() => [store.get("-save"), store.get("-level")].map(d => d && [d.level ?? null, d.towers.length]));
+  await page.evaluate(() => store.set("-kampagne", { won: ["waldrand"] }));
+  await page.click('[data-diff="schwer"]'); await build(page, "E", "kanone"); await page.click("#bMenu"); await page.click('[data-act="campaign"]');
+  await page.click('[data-level="raeuberfurt"]'); assert.ok(await page.isHidden("#menu"), "keine Rückfrage, es geht nichts verloren"); await build(page, "Q", "pfeil"); await build(page, "Q", "pfeil"); assert.deepEqual(await saves(), [[null, 1], ["raeuberfurt", 2]]);
+  // Ein anderes Level verwirft den Stand der Kampagne, aber erst nach Rückfrage
+  await page.click("#bMenu"); await page.click('[data-node="waldrand"]'); await page.click('[data-level="waldrand"]'); assert.match(await page.textContent('[data-level="waldrand"]'), /Noch einmal klicken: Dein Stand in „Räuberfurt“/); assert.equal(await page.evaluate(() => S.map), "raeuberfurt");
+  await page.click('[data-act="main"]'); assert.match(await page.textContent("#sheet"), /Weiterspielen.*Räuberfurt.*Schnelles Spiel fortsetzen.*Schwer/s);
+  await page.click('[data-act="load"]'); assert.deepEqual(await page.evaluate(() => [S.map, S.diff, S.towers[0].type]), [1, "schwer", "kanone"]); assert.equal(await page.locator("#card button.locked").count(), 0);
+  await page.evaluate(() => { S.lives = 0; S.over = true; finish(false); }); assert.deepEqual(await saves(), [null, ["raeuberfurt", 2]]);
+  await page.reload(); assert.match(await page.textContent('[data-act="campaign"]'), /Angefangen: Level 2, Räuberfurt/); await page.click('[data-diff="normal"]'); assert.ok(await page.isHidden("#menu"), "keine Rückfrage"); await build(page, "Q", "pfeil");
+  await page.reload(); await page.click('[data-act="campaign"]'); await page.click('[data-act="loadlevel"]'); assert.deepEqual(await page.evaluate(() => [S.map, S.towers.length]), ["raeuberfurt", 2]);
+  await winLevel(page); assert.deepEqual(await saves(), [[null, 1], null]); assert.deepEqual(page.errors, []);
+});
+
+test("Kampagne: Beschädigter Fortschritt und vertauschte Spielstände stören nicht", { skip }, async t => {
+  const page = await open(t, base), key = "greiffenwald-td-v1";
+  for (const raw of ["{kaputt", "5", "null", "[]", "{}", '{"won":5}', '{"won":"waldrand"}', '{"won":["fehlt","constructor","__proto__",null,7,{}]}']) {
+    await page.evaluate(([k, raw]) => localStorage.setItem(k, raw), [key + "-kampagne", raw]); await page.reload(); await page.click('[data-act="campaign"]');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-node]")].map(b => b.disabled)), [false, true], raw);
+  }
+  await page.click('[data-level="waldrand"]'); await winLevel(page); assert.deepEqual(await page.evaluate(() => store.get("-kampagne")), { won: ["waldrand"] });
+  await page.click('[data-level="raeuberfurt"]'); await build(page, "Q", "pfeil");
+  await page.evaluate(() => { const l = store.get("-level"), q = createSim(); q.reset("leicht"); store.set("-save", l); store.set("-level", q.saveData()); });       // jeder Stand am falschen Platz
+  await page.reload(); assert.equal(await page.locator('[data-act="load"]').count(), 0); await page.click('[data-act="campaign"]'); assert.equal(await page.locator('[data-act="loadlevel"]').count(), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Kampagne: Levelkarte mit der Tastatur, ohne Server bleibt der Fortschritt erhalten", { skip }, async t => {
+  const page = await open(t, pathToFileURL(path.join(__dirname, "../index.html")).href), focused = () => page.evaluate(() => document.activeElement.dataset.node || document.activeElement.dataset.level);
+  await page.focus('[data-act="campaign"]'); await page.keyboard.press("Enter"); assert.equal(await focused(), "waldrand");
+  await page.keyboard.press("ArrowRight"); assert.equal(await focused(), "waldrand", "gesperrte Level werden übersprungen");
+  await page.keyboard.press("Tab"); assert.equal(await focused(), "waldrand"); await page.keyboard.press("Enter"); assert.ok(await page.isHidden("#menu")); await winLevel(page);
+  await page.reload(); await page.focus('[data-act="campaign"]'); await page.keyboard.press("Enter"); assert.equal(await focused(), "raeuberfurt");
+  await page.keyboard.press("ArrowLeft"); assert.equal(await focused(), "waldrand"); assert.match(await page.textContent("#brief"), /Level 1: Am Waldrand/);
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); assert.equal(await page.evaluate(() => S.map), "raeuberfurt");
+  assert.deepEqual(page.errors, []);
 });
 
 // Bildschirmpunkt zu Kartenkoordinaten; Klicks genau dorthin
@@ -215,17 +286,17 @@ test("Spielstand von der alten Karte lässt sich im Menü fortsetzen", { skip },
   assert.deepEqual(page.errors, []);
 });
 
-test("Menü: „Neues Spiel:“ steht über den Schwierigkeiten, sobald es ein Spiel gibt", { skip }, async t => {
+test("Menü: „Neues Schnelles Spiel:“ steht über den Schwierigkeiten, sobald es ein Spiel gibt", { skip }, async t => {
   const page = await open(t, base), hard = page.locator('[data-diff="schwer"]');
   const above = () => page.evaluate(() => document.querySelector("[data-diff]").closest(".row").previousElementSibling.textContent.trim());
   const asks = async () => {               // der erste Klick fragt nur nach, das Spiel bleibt
     await hard.click(); assert.match(await hard.textContent(), /Noch einmal klicken/); assert.ok(await page.isVisible("#menu"));
   };
-  assert.doesNotMatch(await page.textContent("#sheet"), /Neues Spiel:/, "ohne Spiel keine Überschrift");
+  assert.equal(await above(), "Schnelles Spiel:", "ohne Spiel");
   await page.click('[data-diff="normal"]'); await build(page, "Q", "pfeil");
-  await page.click("#bMenu"); assert.equal(await above(), "Neues Spiel:", "laufendes Spiel"); await asks();
+  await page.click("#bMenu"); assert.equal(await above(), "Neues Schnelles Spiel:", "laufendes Spiel"); await asks();
   assert.deepEqual(await page.evaluate(() => [S.diff, S.towers.length]), ["normal", 1]);
-  await page.reload(); await page.waitForSelector('[data-act="load"]'); assert.equal(await above(), "Neues Spiel:", "gespeichertes Spiel"); await asks();
+  await page.reload(); await page.waitForSelector('[data-act="load"]'); assert.equal(await above(), "Neues Schnelles Spiel:", "gespeichertes Spiel"); await asks();
   await hard.click(); assert.ok(await page.isHidden("#menu")); assert.equal(await page.evaluate(() => S.diff), "schwer");
   assert.deepEqual(page.errors, []);
 });
@@ -749,6 +820,11 @@ test("Menüs passen bei Laptopgrößen ganz ins Fenster, auch mit altem Spielsta
   await page.evaluate(() => store.set("-bests", { leicht: 30, normal: 24, schwer: 12 }));
   await page.click("#bMenu"); await fits("Menü im laufenden Spiel");
   await page.reload(); await page.waitForSelector('[data-act="load"]'); await fits("Startmenü mit altem Spiel");
+  await page.evaluate(() => { store.set("-kampagne", { won: ["waldrand"] }); const s = createSim(); s.reset("normal", 1, { level: "raeuberfurt" }); s.S.wave = 9; store.set("-level", s.saveData()); });
+  await page.reload(); await page.waitForSelector('[data-act="load"]'); await fits("Startmenü mit beiden Spielständen"); await page.click('[data-act="campaign"]'); await fits("Levelkarte");
+  await page.evaluate(() => { start("normal", "waldrand"); wonSet.clear(); store.set("-kampagne", null); S.over = S.won = true; finish(true); }); await fits("Level gewonnen");
+  await page.evaluate(() => { start("normal"); S.over = S.won = true; S.wave = 30; finish(true); }); await fits("Schnelles Spiel gewonnen"); await page.click('[data-act="main"]');
+  await page.click('[data-act="campaign"]'); await page.click('[data-act="main"]');
   await page.click('[data-act="coop"]'); await fits("Gemeinsam spielen");
   await page.fill("#iName", "Anna"); await page.click('[data-act="create"]'); await page.waitForSelector("#crew li"); await fits("Lobby");
   assert.deepEqual(page.errors, []);
