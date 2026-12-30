@@ -3,7 +3,7 @@
    Läuft unverändert im Browser (klassisches Skript) und in Node (Server, Tests).
    Alles hier muss auf jedem Rechner bitgenau gleich rechnen: kein Math.random, keine Uhrzeit,
    kein Math.hypot. Optik, Ton und Oberfläche hängen über Ereignisse (hooks) daran. */
-const SIM_VERSION = 12;    // erhöhen, wenn sich Regeln oder Protokoll ändern
+const SIM_VERSION = 13;    // erhöhen, wenn sich Regeln oder Protokoll ändern
 /* ============================ Spieldaten ============================ */
 // Route: Portal -> Rune I -> Rune II -> Rune III -> Tor. Jeder Abschnitt braucht freie Bahn auf der geraden Linie,
 // denn dort malt index.html den Pfad (Test: „Ohne Türme folgt der Weg dem gemalten Pfad“).
@@ -258,12 +258,13 @@ const MAPS = {
    towers: erlaubte Türme. version: erhöhen, wenn sich points oder land ändern, alte Spielstände bekommen ihre Türme dann erstattet
    stars: Ziele für Stern 2 und 3, Stern 1 ist der Sieg. lost: so viele Leben dürfen höchstens verloren gehen. goal: { without: Turm } diesen Turm nie bauen,
      { towers: Zahl } nie mehr Türme zugleich, Palisaden zählen nicht
+   chapter: Kapitel. hints: true zeigt beim ersten Mal kurze Hinweise zur Bedienung (HINTS in index.html)
    text: Geschichte für die Levelkarte. Die Reihenfolge hier ist die der Kampagne; neue Türme ergeben sich daraus, was im Level davor noch nicht in towers stand
    Der Schlüssel ist der Name in S.map und im Spielstand, keine Zahl, damit er sich nicht mit MAPS überschneidet. Beim Ändern SIM_VERSION erhöhen. */
 const LEVELS = {
-  waldrand: { name: "Am Waldrand", version: 1, theme: 0, hp: 1.2, gold: 1, wood: 1, zones: null,
+  waldrand: { name: "Am Waldrand", chapter: 1, version: 1, theme: 0, hp: 3, gold: 1, wood: 1, zones: null,
     text: "Am Rand des Greiffenwalds regt sich etwas. Waldwichte und Graupelzwölfe kommen aus einem alten Portal und ziehen zum Tor. Halte sie mit Pfeiltürmen auf und verstelle ihnen mit Palisaden den Weg.",
-    start: { gold: 100, wood: 0, lives: 20 }, waves: [[1], [1], [2], [1], [2], [1], [2], [2]], towers: ["pfeil", "wall"], stars: { lost: 2, goal: { towers: 6 } },
+    start: { gold: 100, wood: 0, lives: 20 }, waves: [[1], [1], [2], [1], [2], [1], [2], [2]], towers: ["pfeil", "wall"], stars: { lost: 0, goal: { towers: 4 } }, hints: true,
     lanes: [{ owner: 0, side: false, share: 1, points: [[0, 3], [15, 3], [4, 8], [19, 8]] }],
     land: [
       "....................",
@@ -279,9 +280,9 @@ const LEVELS = {
       ".........rr.........",
       "....................",
     ] },
-  raeuberfurt: { name: "Räuberfurt", version: 1, theme: 1, hp: 1.5, gold: 1, wood: 1, zones: null,
+  raeuberfurt: { name: "Räuberfurt", chapter: 1, version: 1, theme: 1, hp: 2.1, gold: 1, wood: 1, zones: null,
     text: "An der Furt lauern Wegelagerer. Ihre Rüstung hält Pfeile ab, gegen Klingen hilft sie wenig. Der neue Klingenturm trifft alles, was dicht an ihm vorbeiläuft: Stell ihn in die Biegungen.",
-    start: { gold: 120, wood: 0, lives: 20 }, waves: [[1], [2], [3], [1], [3], [2], [3], [1], [2], [3]], towers: ["pfeil", "klinge", "wall"], stars: { lost: 2, goal: { without: "klinge" } },
+    start: { gold: 120, wood: 0, lives: 20 }, waves: [[1], [2], [3], [1], [3], [2], [3], [1], [3]], towers: ["pfeil", "klinge", "wall"], stars: { lost: 0, goal: { without: "klinge" } },
     lanes: [{ owner: 0, side: false, share: 1, points: [[0, 9], [16, 9], [16, 3], [4, 3], [4, 6], [21, 6]] }],
     land: [
       "..........~~..........",
@@ -297,6 +298,85 @@ const LEVELS = {
       "..tt......~~..........",
       "..........~~..........",
       "..........~~..........",
+    ] },
+  fledermoor: { name: "Fledermoor", chapter: 1, version: 1, theme: 2, hp: 1.4, gold: 1, wood: 1, zones: null,
+    text: "Über dem Moor kreisen Flederratten. Sie fliegen geradewegs von Rune zu Rune und kümmern sich nicht um dein Labyrinth, und Klingen erreichen sie nicht. Am Ende kommt der Ogerhäuptling selbst.",
+    start: { gold: 140, wood: 0, lives: 20 }, waves: [[1], [4], [3], [2], [4], [3], [4], [2], [4], [5]], towers: ["pfeil", "klinge", "wall"], stars: { lost: 2, goal: { towers: 6 } },
+    lanes: [{ owner: 0, side: false, share: 1, points: [[0, 2], [6, 2], [12, 10], [18, 2], [22, 6]] }],
+    land: [
+      ".......................",
+      ".......................",
+      ".......................",
+      "...........tt..........",
+      "...........t...........",
+      "..r.........o..........",
+      "...........oo..........",
+      ".....t.................",
+      "....tt..............t..",
+      ".................rr.tt.",
+      ".................r.....",
+      ".......................",
+      ".......................",
+    ] },
+  steinbruch: { name: "Alter Steinbruch", chapter: 2, version: 1, theme: 1, hp: 1.9, gold: 1, wood: 1, zones: null,
+    text: "Zwischen den Felsen ist kaum Platz zum Bauen. Die Steinrücken sind gepanzert wie Mauern, an ihnen prallt fast alles ab. Der Kanonenturm knackt sie: Such ihm einen Platz, von dem er mehrere Wege erreicht.",
+    start: { gold: 150, wood: 0, lives: 20 }, waves: [[1], [3], [7], [2], [7], [3], [4], [7], [2], [7]], towers: ["pfeil", "klinge", "kanone", "wall"], stars: { lost: 0, goal: { without: "wall" } },
+    lanes: [{ owner: 0, side: false, share: 1, points: [[0, 2], [17, 2], [17, 10], [4, 10], [4, 6], [21, 6]] }],
+    land: [
+      "ooooooooooooooooooooo.",
+      "oo.oooo..ooooo..oooor.",
+      "..................ooo.",
+      "..................o.o.",
+      "ooo.oo..ooo.oo.o..oor.",
+      "rooo..............oo..",
+      "......................",
+      "oo................oo..",
+      "oo....oo.ooo.oo...or..",
+      "ooo...............ooo.",
+      "oo................oo..",
+      "oor.oooo.oooo.ooo.ooo.",
+      "oooooooooooooooooooooo",
+    ] },
+  zwillingspfad: { name: "Zwillingspfad", chapter: 2, version: 1, theme: 3, hp: 0.85, gold: 1, wood: 1, zones: null,
+    text: "Oben in den Bergen haben sich gleich zwei Portale geöffnet, und erst am Tor treffen sich ihre Wege. Eisenritter fürchten vor allem Magie. Der Frostturm schadet ihnen und bremst alles, was er trifft.",
+    start: { gold: 280, wood: 0, lives: 20 }, waves: [[1], [2], [8], [3], [8], [7], [2], [8], [4], [3], [8]], towers: ["pfeil", "klinge", "kanone", "frost", "wall"], stars: { lost: 1, goal: { towers: 8 } },
+    lanes: [{ owner: 0, side: false, share: 0.5, points: [[0, 3], [19, 3], [23, 7]] }, { owner: 0, side: false, share: 0.5, points: [[0, 11], [19, 11], [23, 7]] }],
+    land: [
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      ".....tt..........o......",
+      ".....t......r...........",
+      "............rr..........",
+      "...oo.............t.....",
+      ".........o........t.....",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+      "........................",
+    ] },
+  spinnenschlucht: { name: "Spinnenschlucht", chapter: 2, version: 1, theme: 2, hp: 1.4, gold: 1, wood: 1, zones: null,
+    text: "Tief in der Schlucht haust die Spinnenmutter. Harpyien bewachen den Weg zu ihr aus der Luft, und ihre Haut hält Pfeile ab. Der Giftturm wirkt am Boden wie in der Luft und sucht sich immer neue Opfer.",
+    start: { gold: 220, wood: 0, lives: 20 }, waves: [[1], [9], [3], [8], [9], [7], [2], [9], [4], [8], [9], [10]], towers: ["pfeil", "klinge", "kanone", "frost", "gift", "wall"], stars: { lost: 2, goal: { without: "pfeil" } },
+    lanes: [{ owner: 0, side: false, share: 1, points: [[0, 2], [22, 2], [22, 7], [3, 7], [3, 11], [25, 11]] }],
+    land: [
+      "........~~.......~~.......",
+      "........~~.......~~.......",
+      "........==.......==.......",
+      "........~~.......~~.......",
+      "....tt..~~...r...~~.....t.",
+      ".....t..~~...r...~~.....t.",
+      "........~~.......~~.......",
+      "........==.......==.......",
+      "........~~.......~~.......",
+      ".o......~~..oo...~~...r...",
+      "........~~.......~~.......",
+      "........==.......==.......",
+      "........~~.......~~.......",
+      "........~~.......~~.......",
     ] },
 };
 const mapOf = key => Object.hasOwn(LEVELS, key) ? LEVELS[key] : MAPS[key];

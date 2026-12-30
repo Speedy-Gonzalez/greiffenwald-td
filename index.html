@@ -187,8 +187,11 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 
 #players { position: absolute; left: 16px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; max-width: calc(100% - 40px - var(--mini, 210px)); }
 #players[hidden] { display: none; }
-#goals { position: absolute; left: 16px; top: 10px; padding: 4px 11px 5px; background: #0b0f12d9; border: 1px solid #57605a; border-radius: 3px; font-size: 15px; line-height: 1.35; pointer-events: none; }
+#goals { position: absolute; right: 16px; top: 10px; padding: 4px 11px 5px; background: #0b0f12d9; border: 1px solid #57605a; border-radius: 3px; font-size: 15px; line-height: 1.35; pointer-events: none; }
 #goals[hidden] { display: none; }
+#hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(480px, calc(100% - 32px)); padding: 7px 14px 8px; text-align: center; background: #0b0f12e6; border: 1px solid #a8823f; border-radius: 3px; pointer-events: none; }
+#hint[hidden] { display: none; } #hint b { color: var(--gold); }
+@media (max-width: 1040px) { #hint { top: 70px; } }
 #goals b, .stars b { color: var(--gold); } #goals small, .stars small { font-size: 14px; color: var(--muted); }
 #goals .off, #goals .off b, .stars .off, .stars .off b { color: var(--muted); } #goals .off small { color: var(--bad); }
 .stars { list-style: none; display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0 0 8px; padding: 0; }
@@ -274,6 +277,7 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
   <div id="log" aria-live="polite"></div>
   <div id="players" hidden></div>
   <div id="goals" hidden></div>
+  <div id="hint" aria-live="polite" hidden></div>
   <canvas id="mini" aria-label="Übersichtskarte: Klicken verschiebt den Ausschnitt" hidden></canvas>
   <div id="dock" hidden>
     <div id="vote" role="group" aria-labelledby="voteTitle" hidden><p id="voteTitle"></p><div class="opts"></div></div>
@@ -1831,13 +1835,29 @@ function spotOf(k, n) {
 }
 const GIFTS = [[25, 0], [100, 0], [0, 1]];
 let playersSig = "", giveTo = -1;             // giveTo: Spieler, dessen Schenk-Knöpfe bei großer Runde aufgeklappt sind
-// Ziele des Levels oben links, mit Stand; ein verfehltes wird einmal gemeldet
+// Ziele des Levels oben rechts, mit Stand; ein verfehltes wird einmal gemeldet
 let goalState = null;
 function renderGoals() {
   const box = $("goals"), show = inLevel() && started; if (box.hidden !== !show) box.hidden = !show; if (!show) return;
-  const m = sim.map, ok = sim.goals(), text = goalTexts(m), { lost, goal } = m.stars, count = [`${m.start.lives - S.lives} von ${lost}`, goal.towers ? `${S.towers.filter(t => t.type !== "wall").length} von ${goal.towers}` : ""];
+  const m = sim.map, ok = sim.goals(), text = goalTexts(m), { lost, goal } = m.stars, count = [lost ? `${m.start.lives - S.lives} von ${lost}` : "", goal.towers ? `${S.towers.filter(t => t.type !== "wall").length} von ${goal.towers}` : ""];
   const html = ok.map((on, i) => `<div class="${on ? "" : "off"}"><b>${on ? "★" : "☆"}</b> ${text[i + 1]} <small>${on ? count[i] : "verfehlt"}</small></div>`).join(""); if (box.dataset.sig !== html) box.innerHTML = box.dataset.sig = html;
   if (goalState) ok.forEach((on, i) => { if (!on && goalState[i]) say(`Stern verpasst: ${text[i + 1]}`, "bad"); }); goalState = ok;
+}
+// Hinweise beim ersten Spielen eines Levels mit hints: Der nächste erscheint, sobald der Schritt getan ist
+const pathLength = paths => paths.flat().reduce((n, [x, y], i, all) => n + (i ? Math.min(1.5, Math.hypot(x - all[i - 1][0], y - all[i - 1][1])) : 0), 0);
+const HINTS = [
+  [() => S.towers.some(t => t.type !== "wall"), "Bau einen <b>Pfeilturm</b>: Drück Q oder klick ihn unten rechts an, dann klick auf ein Feld neben dem Weg."],
+  [() => pathLength(curPaths()) > bareLength + 0.1, "Türme und Palisaden sind Mauern. Stell <b>Palisaden</b> (Y) auf den gepunkteten Weg: Je länger der Umweg, desto länger schießen deine Türme."],
+  [() => S.wave > 0, "Bereit? Ruf die erste <b>Welle</b> mit N. Sonst kommt sie, wenn die Bauzeit abgelaufen ist."],
+  [() => S.towers.some(t => t.lvl > 0), "Klick auf einen Turm und <b>werte ihn auf</b> (U), sobald das Gold reicht. Ein starker Turm schlägt oft zwei schwache."],
+  [() => S.wave > 3, "Übriges Gold bringt nach jeder Welle 5% <b>Zinsen</b>. Links unten siehst du, was als Nächstes kommt."],
+];
+let hintStep = 0, bareLength = 0;
+function renderHint() {
+  const box = $("hint"), show = inLevel() && started && !inMenu && !!sim.map.hints && !wonLevels().has(S.map);
+  if (show && !bareLength) { const bare = createSim(); bare.reset("normal", 1, { level: S.map }); bareLength = pathLength(bare.routes(bare.fields)); }
+  while (show && HINTS[hintStep] && HINTS[hintStep][0]()) hintStep++;
+  const text = show && HINTS[hintStep] ? HINTS[hintStep][1] : ""; if (box.dataset.text !== text) { box.dataset.text = text; box.innerHTML = text; box.hidden = !text; }
 }
 function renderPlayers() {
   const box = $("players"); box.hidden = !joined;
@@ -2065,7 +2085,7 @@ function ui() {
   if (group.length) { const left = group.filter(t => S.towers.includes(t)); if (left.length !== group.length) mark(left); }
   cv.style.touchAction = big() ? "none" : "";
   if (sel && (isTower(sel) ? !S.towers.includes(sel) : sel.dead)) sel = null;
-  renderPlayers(); renderGoals(); renderDock();
+  renderPlayers(); renderGoals(); renderHint(); renderDock();
   $("rGold").textContent = mine().gold; $("rWood").textContent = mine().wood; $("rLives").textContent = S.lives;
   $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${sim.lastWave}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
@@ -2150,7 +2170,7 @@ function briefing() {                  // Beschreibung des gewählten Levels
   const m = LEVELS[picked], now = running() && inLevel() ? S.map : null, d = now ? null : savedGame("-level"), here = now === picked, saved = !!d && d.level === picked;
   const foes = [...new Set(m.waves.map(([kind]) => kind))].map(k => waveInfo(1, k)), fresh = newTowers(picked);
   for (const b of $("sheet").querySelectorAll("[data-node]")) { b.classList.toggle("on", b.dataset.node === picked); b.setAttribute("aria-pressed", b.dataset.node === picked); }
-  $("brief").innerHTML = `<h2>Level ${levelNo(picked)}: ${m.name}</h2><p>${m.text}</p>
+  $("brief").innerHTML = `<h2>Kapitel ${m.chapter}, Level ${levelNo(picked)}: ${m.name}</h2><p>${m.text}</p>
     <p><span class="k">${m.waves.length} Wellen:</span> ${foes.map(f => `${f.name} <span class="k">(${traits(f).join(", ")})</span>`).join(", ")}</p>
     ${fresh.length ? `<p><span class="k">${fresh.length > 1 ? "Neue Türme" : "Neuer Turm"}:</span> <b class="gold">${fresh.map(t => TOWERS[t].name).join(", ")}</b></p>` : ""}
     ${starList(picked)}
@@ -2178,7 +2198,7 @@ function paintChart() {
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
 function start(diff, level) { quitNet(); S = sim.reset(diff, 1, { level }); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
-function begin() { goalState = null; FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; casting = false; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
+function begin() { goalState = null; hintStep = bareLength = 0; FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; casting = false; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
 function finish(won) {
   mode = null; casting = false; sound.play(won ? "win" : "lose");
   if (coop()) { return resultMenu(); }
@@ -2198,7 +2218,7 @@ function levelResult(victory) {
     <p><b class="gold">Level ${levelNo(key)}: ${sim.map.name}.</b> ${victory ? `Alle Wellen sind überstanden, das Tor steht mit ${S.lives} Leben.` : `Du hast ${past} von ${sim.lastWave} Wellen überstanden.`} ${S.kills} Gegner besiegt.</p>
     ${starList(key, victory ? [true, ...sim.goals()] : [false, false, false])}
     ${fresh.length ? `<p>Freigeschaltet: <b class="gold">${fresh.map(t => TOWERS[t].name).join(", ")}</b></p>` : ""}
-    ${victory && next ? `<p><b>Level ${levelNo(next)}: ${LEVELS[next].name}.</b> ${LEVELS[next].text}</p>` : victory ? "<p>Das war das letzte Level. Weitere folgen.</p>" : ""}
+    ${victory && next ? `<p><b>Level ${levelNo(next)}: ${LEVELS[next].name}.</b> ${LEVELS[next].text}</p>` : victory ? "<p>Der Greiffenwald ist sicher, das war das letzte Level der Kampagne.</p>" : ""}
     <div class="row">${victory && next ? `<button type="button" class="main" data-level="${next}">Nächstes Level<small>${LEVELS[next].name}</small></button>` : ""}<button type="button" class="${victory ? "" : "main"}" data-level="${key}">${victory ? "Noch einmal" : "Erneut versuchen"}<small>${sim.map.name}</small></button><button type="button" class="${victory && !next ? "main" : ""}" data-act="campaign">Zur Levelkarte<small>${countStars()} von ${levelKeys.length * 3} Sternen</small></button></div>`);
 }
 

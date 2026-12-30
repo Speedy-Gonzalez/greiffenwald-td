@@ -13,9 +13,9 @@ const { Worker, isMainThread, parentPort } = require("node:worker_threads"), os 
 const { MAX_PLAYERS, mapFor, livesFor, MAPS, LEVELS, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, waveInfo, escortInfo, upCost, specCost, FORMS, SPECS, SPELLS, TRIALS, meteorDmg, createSim } = require("../sim.js");
 
 const SINGLE = ["pfeil", "klinge", "kanone", "frost", "gift", "blitz"];
-/* allow: erlaubte Türme. random: baut wahllos am Weg, wie ein Anfänger. early: ruft Wellen sofort. weak: Der erste Spieler baut wahllos, die übrigen spielen wie „passend“ */
+/* goal: spielt im Level auf Stern 3. allow: erlaubte Türme. random: baut wahllos am Weg, wie ein Anfänger. early: ruft Wellen sofort. weak: Der erste Spieler baut wahllos, die übrigen spielen wie „passend“ */
 const BOTS = {
-  passend: { allow: TYPES }, "früh": { allow: TYPES, early: true }, zufall: { allow: TYPES, random: true }, "ein-schwacher": { allow: TYPES, weak: true },
+  passend: { allow: TYPES }, "früh": { allow: TYPES, early: true }, zufall: { allow: TYPES, random: true }, "ein-schwacher": { allow: TYPES, weak: true }, ziel: { allow: TYPES, goal: true },
   ...Object.fromEntries(SINGLE.map(t => ["nur-" + t, { allow: [t, "wall", ...(TOWERS[t].air ? [] : ["pfeil"])] }])),   // ohne Luftabwehr wäre jeder Flieger das Ende
   ...Object.fromEntries(TYPES.map(t => ["ohne-" + t, { allow: TYPES.filter(o => o !== t) }])),
 };
@@ -30,9 +30,10 @@ function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) /
 const near = (x, y, a, b) => Math.sqrt((x - a) ** 2 + (y - b) ** 2);
 
 function createBot(sim, p, cfg, r, { casts, votes, luck }) {
-  const allow = cfg.allow.filter(t => !sim.map.towers || sim.map.towers.includes(t));      // im Level nur, was es dort gibt
+  const goal = cfg.goal && sim.map.stars ? sim.map.stars.goal : {}, allow = cfg.allow.filter(t => (!sim.map.towers || sim.map.towers.includes(t)) && t !== goal.without);      // im Level nur, was es dort gibt
+  const full = type => goal.towers !== undefined && type !== "wall" && sim.S.towers.filter(t => t.type !== "wall").length >= goal.towers;
   const { land } = sim.map, lanes = sim.lanes, W = land[0].length, H = land.length;
-  const weight = lanes.map(l => l.owner === p ? 1 : 0), coop = lanes.length > 1;
+  const weight = lanes.map(l => l.owner === p ? 1 : 0), coop = sim.S.players.length > 1;
   const ways = lanes.map((_, k) => k).filter(k => weight[k]);
   // Fliegerweg: gerade Linien, in Schritten von etwa einem Feld
   const air = lanes.map(l => l.points.slice(1).flatMap((b, i) => { const a = l.points[i], n = Math.ceil(near(...a, ...b)); return Array.from({ length: n }, (_, k) => [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }));
@@ -73,7 +74,7 @@ function createBot(sim, p, cfg, r, { casts, votes, luck }) {
     }
     return out;
   }
-  const allowed = (type, x, y) => { const c = sim.checkBuild(p, type, x, y); return !c.err || /Nicht genug/.test(c.err) ? c : null; };
+  const allowed = (type, x, y) => { if (full(type)) return null; const c = sim.checkBuild(p, type, x, y); return !c.err || /Nicht genug/.test(c.err) ? c : null; };
 
   // Beste Ausgabe: größter Zugewinn je Gold über die nächsten fünf Wellen; schwach abgedeckte Wellen zählen mehr
   function think() {
@@ -165,7 +166,7 @@ function play({ players, diff, bot, seed, zauber = "gemischt", pruefung = "nie",
   }
   const spent = {}; for (const t of S.towers) spent[t.type] = (spent[t.type] || 0) + t.spent;
   for (const t of S.towers) if (t.spec !== undefined) { const k = SPECS[t.type][t.spec].name; specs[k] = (specs[k] || 0) + 1; }
-  return { ...(level !== undefined && { level }), players, diff, bot, seed, zauber, pruefung, casts, trials, done: S.over, won: S.won, wave: S.won ? sim.lastWave : S.wave - 1, lives: S.lives, minutes: S.time / 60, lost, bounty, leaks, saved, spent, specs, towers: S.towers.length, left: S.players.map(q => q.gold) };
+  return { ...(level !== undefined && { level, stars: sim.goals().map(ok => S.won && ok) }), players, diff, bot, seed, zauber, pruefung, casts, trials, done: S.over, won: S.won, wave: S.won ? sim.lastWave : S.wave - 1, lives: S.lives, minutes: S.time / 60, lost, bounty, leaks, saved, spent, specs, towers: S.towers.length, left: S.players.map(q => q.gold) };
 }
 
 /* ============================ Auswertung ============================ */
@@ -218,9 +219,9 @@ function reportLevels(res, levels, bots) {
   for (const k of levels) {
     const m = LEVELS[k], here = res.filter(x => x.level === k), { start } = m;
     console.log(`\nLevel ${levelKeys.indexOf(k) + 1}, ${m.name} (${k}): ${m.waves.length} Wellen, ${start.lives} Leben, ${start.gold} Gold, Gegnerstärke ${String(m.hp).replace(".", ",")}`);
-    table(["Bot", "Siegquote", "überstandene Wellen", "Leben verloren", "höchstens", "Türme", "Minuten"], bots.filter(b => here.some(x => x.bot === b)).map(b => {
+    table(["Bot", "Siegquote", "überstandene Wellen", "Leben verloren", "höchstens", "Stern 2", "Stern 3", "Türme", "Minuten"], bots.filter(b => here.some(x => x.bot === b)).map(b => {
       const g = here.filter(x => x.bot === b), gone = g.map(x => start.lives - x.lives);
-      return [b, pct(mean(g.map(x => +x.won))), one(mean(g.map(x => x.wave))), one(mean(gone)), Math.max(...gone), Math.round(mean(g.map(x => x.towers))), one(mean(g.map(x => x.minutes)))];
+      return [b, pct(mean(g.map(x => +x.won))), one(mean(g.map(x => x.wave))), one(mean(gone)), Math.max(...gone), pct(mean(g.map(x => +x.stars[0]))), pct(mean(g.map(x => +x.stars[1]))), Math.round(mean(g.map(x => x.towers))), one(mean(g.map(x => x.minutes)))];
     }));
     console.log("\n  Wellen, die Leben kosteten (Leben je Partie)");
     for (const b of bots) {
@@ -244,7 +245,7 @@ function pickLevels(text) {
   return levelKeys.filter(k => out.has(k));
 }
 // Ohne --bot: die allgemeinen Spielweisen und je Turm des Levels einer, der auf ihn verzichtet, sofern noch ein Angriffsturm bleibt
-const botsFor = level => { const { towers } = LEVELS[level]; return ["passend", "früh", "zufall", ...towers.filter(t => towers.some(o => o !== t && TOWERS[o].dmg)).map(t => "ohne-" + t)]; };
+const botsFor = level => { const { towers } = LEVELS[level]; return ["passend", "ziel", "früh", "zufall", ...towers.filter(t => towers.some(o => o !== t && TOWERS[o].dmg)).map(t => "ohne-" + t)]; };
 
 async function main() {
   const { values: o } = require("node:util").parseArgs({ options: { spieler: { type: "string" }, stufe: { type: "string" }, bot: { type: "string" }, zauber: { type: "string", default: "gemischt" }, pruefung: { type: "string", default: "nie" }, partien: { type: "string", default: "4" }, level: { type: "string" }, json: { type: "string" } } });
