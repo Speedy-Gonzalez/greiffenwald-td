@@ -3,7 +3,7 @@
    Läuft unverändert im Browser (klassisches Skript) und in Node (Server, Tests).
    Alles hier muss auf jedem Rechner bitgenau gleich rechnen: kein Math.random, keine Uhrzeit,
    kein Math.hypot. Optik, Ton und Oberfläche hängen über Ereignisse (hooks) daran. */
-const SIM_VERSION = 11;    // erhöhen, wenn sich Regeln oder Protokoll ändern
+const SIM_VERSION = 12;    // erhöhen, wenn sich Regeln oder Protokoll ändern
 /* ============================ Spieldaten ============================ */
 // Route: Portal -> Rune I -> Rune II -> Rune III -> Tor. Jeder Abschnitt braucht freie Bahn auf der geraden Linie,
 // denn dort malt index.html den Pfad (Test: „Ohne Türme folgt der Weg dem gemalten Pfad“).
@@ -256,12 +256,14 @@ const MAPS = {
    start: Gold, Holz und Leben zu Beginn. Schwierigkeitsstufen gibt es im Level nicht, es zählt immer „Normal“; die Gegnerstärke steht in hp
    waves: je Welle [Gegnerart, Stärke]. Gegnerart: Nummer in WAVES ab 1. Stärke: so viel Leben und Kopfgeld wie in dieser Welle des Schnellen Spiels, ohne Angabe die laufende Nummer
    towers: erlaubte Türme. version: erhöhen, wenn sich points oder land ändern, alte Spielstände bekommen ihre Türme dann erstattet
+   stars: Ziele für Stern 2 und 3, Stern 1 ist der Sieg. lost: so viele Leben dürfen höchstens verloren gehen. goal: { without: Turm } diesen Turm nie bauen,
+     { towers: Zahl } nie mehr Türme zugleich, Palisaden zählen nicht
    text: Geschichte für die Levelkarte. Die Reihenfolge hier ist die der Kampagne; neue Türme ergeben sich daraus, was im Level davor noch nicht in towers stand
    Der Schlüssel ist der Name in S.map und im Spielstand, keine Zahl, damit er sich nicht mit MAPS überschneidet. Beim Ändern SIM_VERSION erhöhen. */
 const LEVELS = {
   waldrand: { name: "Am Waldrand", version: 1, theme: 0, hp: 1.2, gold: 1, wood: 1, zones: null,
     text: "Am Rand des Greiffenwalds regt sich etwas. Waldwichte und Graupelzwölfe kommen aus einem alten Portal und ziehen zum Tor. Halte sie mit Pfeiltürmen auf und verstelle ihnen mit Palisaden den Weg.",
-    start: { gold: 100, wood: 0, lives: 20 }, waves: [[1], [1], [2], [1], [2], [1], [2], [2]], towers: ["pfeil", "wall"],
+    start: { gold: 100, wood: 0, lives: 20 }, waves: [[1], [1], [2], [1], [2], [1], [2], [2]], towers: ["pfeil", "wall"], stars: { lost: 2, goal: { towers: 6 } },
     lanes: [{ owner: 0, side: false, share: 1, points: [[0, 3], [15, 3], [4, 8], [19, 8]] }],
     land: [
       "....................",
@@ -279,7 +281,7 @@ const LEVELS = {
     ] },
   raeuberfurt: { name: "Räuberfurt", version: 1, theme: 1, hp: 1.5, gold: 1, wood: 1, zones: null,
     text: "An der Furt lauern Wegelagerer. Ihre Rüstung hält Pfeile ab, gegen Klingen hilft sie wenig. Der neue Klingenturm trifft alles, was dicht an ihm vorbeiläuft: Stell ihn in die Biegungen.",
-    start: { gold: 120, wood: 0, lives: 20 }, waves: [[1], [2], [3], [1], [3], [2], [3], [1], [2], [3]], towers: ["pfeil", "klinge", "wall"],
+    start: { gold: 120, wood: 0, lives: 20 }, waves: [[1], [2], [3], [1], [3], [2], [3], [1], [2], [3]], towers: ["pfeil", "klinge", "wall"], stars: { lost: 2, goal: { without: "klinge" } },
     lanes: [{ owner: 0, side: false, share: 1, points: [[0, 9], [16, 9], [16, 3], [4, 3], [4, 6], [21, 6]] }],
     land: [
       "..........~~..........",
@@ -486,7 +488,7 @@ function validSave(d) {
   const int = (v, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isInteger(v) && v >= min && v <= max, m = mapOf(d.level ?? 1), { land, lanes: [{ points }] } = m, used = new Set();
   const same = d.map === mapVersion(d.level);
   const free = (x, y) => int(x, 1, land[0].length - 2) && int(y, 1, land.length - 2) && !NO_BUILD[land[y][x]] && !points.some(p => p[0] === x && p[1] === y) && !used.has(`${x},${y}`) && !!used.add(`${x},${y}`);
-  if (m.waves && !(d.diff === "normal" && d.wave < m.waves.length && d.endless === false)) return false;      // nach der letzten Welle ist ein Level vorbei
+  if (m.waves && !(d.diff === "normal" && d.wave < m.waves.length && d.endless === false && [undefined, true, false].includes(d.missed))) return false;      // nach der letzten Welle ist ein Level vorbei
   return Object.keys(DIFFS).includes(d.diff) && [d.gold, d.wood, d.kills].every(v => int(v)) && int(d.lives, 1) && int(d.wave, 0, 9999) && typeof d.endless === "boolean" && Array.isArray(d.towers) &&
     d.towers.every(t => Array.isArray(t) && TYPES.includes(t[0]) && int(t[3], 0, 3) && int(t[4]) && int(t[5]) && Object.keys(AIMS).includes(t[6]) && (!same || free(t[1], t[2]) && (!m.towers || m.towers.includes(t[0]))));
 }
@@ -522,7 +524,7 @@ function createSim(hooks = {}) {
     const map = level ?? mapFor(count); setMap(map, count);
     const start = M.start || { gold: Math.round(DIFFS[diff].gold * M.gold), wood: 0, lives: livesFor(diff, count) };
     S = { diff, map, tick: 0, nextId: 1, hpMul: M.start ? M.hp : hpFor(count), lives: start.lives, wave: 0, timer: 45, towers: [], creeps: [], shots: [], spawn: null,
-      alive: {}, grid: new Array(N).fill(null), time: 0, over: false, won: false, endless: false, kills: 0,
+      alive: {}, grid: new Array(N).fill(null), time: 0, over: false, won: false, endless: false, kills: 0, ...(M.stars && { missed: false }),      // missed: Ziel für Stern 3 verfehlt, das bleibt so
       seed: seed >>> 0, vote: null, trials: [],            // vote: laufende Abstimmung { wave, offer }, trials: beschlossene Prüfungen { k, from, to } bis zur Belohnung
       players: Array.from({ length: count }, (_, p) => ({ gold: start.gold, wood: start.wood, ready: false, here: true, gone: false, spell: count > 1 ? spells[p] || FIRST_SPELL : null, cool: 0, vote: -1 })) };
     repath();
@@ -689,6 +691,11 @@ function createSim(hooks = {}) {
     return out;
   }
 
+  /* ---- Sterne ---- */
+  const breaks = ({ without, towers }) => without ? S.towers.some(t => t.type === without) : S.towers.filter(t => t.type !== "wall").length > towers;
+  // Sind die Ziele für Stern 2 und 3 noch erreichbar? Nach dem Sieg: geschafft?
+  const goals = () => [M.start.lives - S.lives <= M.stars.lost, !S.missed];
+
   /* ---- Bauen ---- */
   // err: null = erlaubt, sonst Grund. fields: die neuen Wege, falls sie sich ändern würden; erst beim Lesen berechnet.
   function checkBuild(p, type, x, y) {
@@ -728,7 +735,7 @@ function createSim(hooks = {}) {
     if (old) { me.gold += TOWERS.wall.gold; drop(old); }
     me.gold -= t.gold; me.wood -= t.wood || 0;
     const tw = { id: S.nextId++, owner: p, type, x, y, lvl: 0, cd: 0, ang: -Math.PI / 2, kills: 0, spent: t.gold, aim: "first", kick: 0 };
-    S.towers.push(tw); S.grid[id(x, y)] = tw;
+    S.towers.push(tw); S.grid[id(x, y)] = tw; if (M.stars && breaks(M.stars.goal)) S.missed = true;
     if (next) repath(next); auras(); emit("built", tw); emit("save");
     return null;
   }
@@ -1092,7 +1099,7 @@ function createSim(hooks = {}) {
   function hash() {
     let h = 0x811c9dc5;
     const add = v => { f64[0] = v + 0; h = Math.imul(h ^ u32[0], 16777619); h = Math.imul(h ^ u32[1], 16777619); h ^= h >>> 15; };
-    for (const v of [S.tick, S.nextId, S.lives, S.wave, S.timer ?? -1, S.kills, +S.over, +S.endless, S.seed, S.vote ? S.vote.wave : -1]) add(v);
+    for (const v of [S.tick, S.nextId, S.lives, S.wave, S.timer ?? -1, S.kills, +S.over, +S.endless, S.seed, S.vote ? S.vote.wave : -1, +!!S.missed]) add(v);
     const trialNo = k => Object.keys(TRIALS).indexOf(k); for (const k of S.vote ? S.vote.offer : []) add(trialNo(k)); for (const t of S.trials) { add(trialNo(t.k)); add(t.from); }
     for (const j of S.spawn || []) { add(j.lane); add(j.left); add(j.t); }
     for (const q of S.players) { add(q.gold); add(q.wood); add(q.ready + q.here * 2 + q.gone * 4); add(Object.keys(SPELLS).indexOf(q.spell)); add(q.cool); add(q.vote); }
@@ -1104,12 +1111,12 @@ function createSim(hooks = {}) {
   // Spielstand des Einzelspielers (Format wie in der ersten Fassung). level steht nur in Spielständen aus Leveln, map ist die Version der Karte
   function saveData() {
     const q = S.players[0], level = M.waves ? S.map : undefined;
-    return { ...(level !== undefined && { level }), map: mapVersion(level), diff: S.diff, gold: q.gold, wood: q.wood, lives: S.lives, wave: S.wave, endless: S.endless, kills: S.kills,
+    return { ...(level !== undefined && { level, missed: S.missed }), map: mapVersion(level), diff: S.diff, gold: q.gold, wood: q.wood, lives: S.lives, wave: S.wave, endless: S.endless, kills: S.kills,
       towers: S.towers.map(t => [t.type, t.x, t.y, t.lvl, t.kills, t.spent, t.aim]) };
   }
   function loadData(d) {
     reset(d.diff, 1, { level: d.level });
-    Object.assign(S, { lives: d.lives, wave: d.wave, endless: d.endless, kills: d.kills, timer: d.wave ? BUILD_TIME : 45 });
+    Object.assign(S, { lives: d.lives, wave: d.wave, endless: d.endless, kills: d.kills, timer: d.wave ? BUILD_TIME : 45 }); if (M.stars) S.missed = !!d.missed;
     Object.assign(S.players[0], { gold: d.gold, wood: d.wood });
     if (d.map !== mapVersion(d.level)) {   // Stand von einer älteren Karte: Türme voll erstatten, Zeit zum Neubau geben
       for (const [, , , lvl, , spent] of d.towers) { S.players[0].gold += spent; if (lvl >= 3) S.players[0].wood++; }
@@ -1119,11 +1126,12 @@ function createSim(hooks = {}) {
       const t = { id: S.nextId++, owner: 0, type, x, y, lvl, kills, spent, aim, cd: 0, ang: -Math.PI / 2, kick: 0 };
       S.towers.push(t); S.grid[id(x, y)] = t;
     }
+    if (M.stars && breaks(M.stars.goal)) S.missed = true;
     repath(); auras();
     return S;
   }
 
-  return { get S() { return S; }, get map() { return M; }, get lanes() { return LANES; }, get fields() { return fields; }, get lastWave() { return lastWave(); }, waveOf, reset, step, apply, checkBuild, route, routes: f => LANES.map((_, k) => route(f, k)), zoneOf, wavesAt, trialAt, trialLeft, votes, lengthWithout, isSolid, snapshot, restore, hash, saveData, loadData };
+  return { get S() { return S; }, get map() { return M; }, get lanes() { return LANES; }, get fields() { return fields; }, get lastWave() { return lastWave(); }, waveOf, goals, reset, step, apply, checkBuild, route, routes: f => LANES.map((_, k) => route(f, k)), zoneOf, wavesAt, trialAt, trialLeft, votes, lengthWithout, isSolid, snapshot, restore, hash, saveData, loadData };
 }
 
 if (typeof module !== "undefined") module.exports = { SIM_VERSION, MAPS, LEVELS, MAP_VERSION, mapVersion, LAST_WAVE, BUILD_TIME, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, AIMS, MAX_PLAYERS, MAX_XY, mapFor, livesFor, quorum, waveInfo, escortInfo, upCost, specCost, SPECS, FORMS, SPELLS, SPELL_CD, FIRST_SPELL, TRIALS, TRIAL_WAVES, meteorDmg, rainGold, sellValue, validSave, createSim };

@@ -161,6 +161,7 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 #sheet .node.on { box-shadow: 0 0 0 3px #fff3c0, 0 0 16px 4px #f4c542; }
 #sheet .node:hover:not(:disabled) { filter: brightness(1.12); }
 #sheet .node span { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); white-space: nowrap; padding: 0 6px; font: 700 14px/19px var(--body); color: var(--text); background: #0b0f12c9; border-radius: 3px; }
+#sheet .node em { position: absolute; left: 50%; top: -24px; transform: translateX(-50%); font: 700 15px/18px var(--body); color: var(--gold); text-shadow: 0 1px 2px #000, 0 0 4px #000; }
 #brief .k { color: var(--muted); }
 #brief p { margin-bottom: 8px; }
 
@@ -186,6 +187,11 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
 
 #players { position: absolute; left: 16px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; max-width: calc(100% - 40px - var(--mini, 210px)); }
 #players[hidden] { display: none; }
+#goals { position: absolute; left: 16px; top: 10px; padding: 4px 11px 5px; background: #0b0f12d9; border: 1px solid #57605a; border-radius: 3px; font-size: 15px; line-height: 1.35; pointer-events: none; }
+#goals[hidden] { display: none; }
+#goals b, .stars b { color: var(--gold); } #goals small, .stars small { font-size: 14px; color: var(--muted); }
+#goals .off, #goals .off b, .stars .off, .stars .off b { color: var(--muted); } #goals .off small { color: var(--bad); }
+.stars { list-style: none; display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0 0 8px; padding: 0; }
 #mini { position: absolute; right: 16px; top: 10px; width: var(--mini, 210px); border: 2px solid #87693a; border-radius: 3px; box-shadow: 0 0 0 1px #000, 0 2px 8px #000; cursor: pointer; touch-action: none; }
 #mini[hidden] { display: none; }
 #players div { padding: 3px 10px; background: #0b0f12d9; border: 1px solid #57605a; border-radius: 3px; font-size: 15px; font-weight: 700; }
@@ -267,6 +273,7 @@ h2 { font: 700 19px/1.15 var(--display); color: var(--gold); margin: 0 0 4px; te
   <canvas id="field" aria-label="Spielfeld"></canvas>
   <div id="log" aria-live="polite"></div>
   <div id="players" hidden></div>
+  <div id="goals" hidden></div>
   <canvas id="mini" aria-label="Übersichtskarte: Klicken verschiebt den Ausschnitt" hidden></canvas>
   <div id="dock" hidden>
     <div id="vote" role="group" aria-labelledby="voteTitle" hidden><p id="voteTitle"></p><div class="opts"></div></div>
@@ -1179,14 +1186,24 @@ function savedGame(key = "-save") {
   const d = store.get(key); if (validSave(d) && (d.level !== undefined) === (key === "-level")) return d;
   store.set(key, null); return null;
 }
-// Fortschritt der Kampagne: Schlüssel der gewonnenen Level. Was nicht dazu passt, wird überlesen. Ohne Speicher gilt er bis zum Neuladen
-const wonSet = new Set(), levelKeys = Object.keys(LEVELS);
+// Fortschritt der Kampagne: won = Schlüssel der gewonnenen Level, stars = je Level die Nummern der übrigen Sterne (2, 3). Was nicht dazu passt, wird überlesen. Ohne Speicher gilt er bis zum Neuladen
+const wonSet = new Set(), starSet = new Set(), levelKeys = Object.keys(LEVELS);
 function wonLevels() {
   const d = store.get("-kampagne"), list = d && Array.isArray(d.won) ? d.won : [];
-  for (const k of levelKeys) if (list.includes(k)) wonSet.add(k);
+  for (const k of levelKeys) if (list.includes(k)) {
+    wonSet.add(k); const s = d.stars && Object.hasOwn(d.stars, k) && Array.isArray(d.stars[k]) ? d.stars[k] : [];
+    for (const n of [2, 3]) if (s.includes(n)) starSet.add(k + n);
+  }
   return wonSet;
 }
-function winLevel(key) { wonLevels().add(key); store.set("-kampagne", { won: [...wonSet] }); }
+const starsOf = key => [wonLevels().has(key), starSet.has(key + 2), starSet.has(key + 3)], countStars = (keys = levelKeys) => keys.reduce((n, k) => n + starsOf(k).filter(Boolean).length, 0);
+// Sterne sammeln sich über alle Versuche und gehen nie verloren
+function winLevel(key, goals) {
+  wonLevels().add(key); goals.forEach((ok, i) => { if (ok) starSet.add(key + (i + 2)); });
+  store.set("-kampagne", { won: [...wonSet], stars: Object.fromEntries([...wonSet].map(k => [k, [2, 3].filter(n => starSet.has(k + n))])) });
+}
+const goalTexts = ({ stars: { lost, goal } }) => ["Level gewinnen", lost ? `höchstens ${lost} Leben verlieren` : "kein Leben verlieren", goal.without ? `ohne ${TOWERS[goal.without].name}` : `höchstens ${goal.towers} ${goal.towers === 1 ? "Turm" : "Türme"} zugleich`];
+const goalNote = ({ stars: { goal } }) => goal.towers ? " (Palisaden zählen nicht)" : "";
 const levelOpen = key => { const i = levelKeys.indexOf(key), w = wonLevels(); return i === 0 || w.has(key) || w.has(levelKeys[i - 1]); };
 // Türme, die es im Level davor noch nicht gab
 const newTowers = key => { const before = LEVELS[levelKeys[levelKeys.indexOf(key) - 1]]; return LEVELS[key].towers.filter(t => !before || !before.towers.includes(t)); };
@@ -1814,6 +1831,14 @@ function spotOf(k, n) {
 }
 const GIFTS = [[25, 0], [100, 0], [0, 1]];
 let playersSig = "", giveTo = -1;             // giveTo: Spieler, dessen Schenk-Knöpfe bei großer Runde aufgeklappt sind
+// Ziele des Levels oben links, mit Stand; ein verfehltes wird einmal gemeldet
+let goalState = null;
+function renderGoals() {
+  const box = $("goals"), show = inLevel() && started; if (box.hidden !== !show) box.hidden = !show; if (!show) return;
+  const m = sim.map, ok = sim.goals(), text = goalTexts(m), { lost, goal } = m.stars, count = [`${m.start.lives - S.lives} von ${lost}`, goal.towers ? `${S.towers.filter(t => t.type !== "wall").length} von ${goal.towers}` : ""];
+  const html = ok.map((on, i) => `<div class="${on ? "" : "off"}"><b>${on ? "★" : "☆"}</b> ${text[i + 1]} <small>${on ? count[i] : "verfehlt"}</small></div>`).join(""); if (box.dataset.sig !== html) box.innerHTML = box.dataset.sig = html;
+  if (goalState) ok.forEach((on, i) => { if (!on && goalState[i]) say(`Stern verpasst: ${text[i + 1]}`, "bad"); }); goalState = ok;
+}
 function renderPlayers() {
   const box = $("players"); box.hidden = !joined;
   if (!joined) return;
@@ -1963,7 +1988,7 @@ function versusRow(atk) {
 }
 function towerTip(type) {
   const d = TOWERS[type];
-  return `<h2>${d.name} (${d.key})</h2><p><b class="gold">${d.gold} Gold</b>${d.wood ? ` <b class="good">${d.wood} Holz</b>` : ""}</p><p>${d.text}</p>` +
+  return `<h2>${d.name} (${d.key})</h2><p><b class="gold">${d.gold} Gold</b>${d.wood ? ` <b class="good">${d.wood} Holz</b>` : ""}</p><p>${d.text}</p>` + (inLevel() && sim.map.stars.goal.without === type && !S.missed ? `<p class="bad">Kostet dich den Stern „ohne ${d.name}“.</p>` : "") +
     (d.dmg ? `<p>Schaden ${d.dmg} (${ATTACK[d.atk]}) · alle ${fmt(d.cd)} s · Reichweite ${fmt(d.range)}<br>Ziele: ${d.air ? "Boden und Luft" : "nur Boden"}</p>${versusRow(d.atk)}` : "");
 }
 let cardSig = "";
@@ -2040,7 +2065,7 @@ function ui() {
   if (group.length) { const left = group.filter(t => S.towers.includes(t)); if (left.length !== group.length) mark(left); }
   cv.style.touchAction = big() ? "none" : "";
   if (sel && (isTower(sel) ? !S.towers.includes(sel) : sel.dead)) sel = null;
-  renderPlayers(); renderDock();
+  renderPlayers(); renderGoals(); renderDock();
   $("rGold").textContent = mine().gold; $("rWood").textContent = mine().wood; $("rLives").textContent = S.lives;
   $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${sim.lastWave}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
@@ -2100,9 +2125,15 @@ function mainMenu() {
     ${top.length ? `<p class="gold">Bestleistung: ${top.map(k => `${DIFFS[k].name} Welle ${+best[k]}`).join(" · ")}</p>` : ""}
     ${run || s ? `<div class="row">${run ? `<button type="button" class="main" data-act="resume">Weiterspielen<small>${level ? `Kampagne, Level ${levelNo(S.map)}: ${sim.map.name}` : `Schnelles Spiel, ${DIFFS[S.diff].name}`}</small></button>` : ""}${s && (!run || level) ? `<button type="button" class="${run ? "" : "main"}" data-act="load">Schnelles Spiel fortsetzen<small>${DIFFS[s.diff].name}, nach Welle ${+s.wave}, ${+s.lives} Leben</small></button>` : ""}</div>` : ""}
     ${newGame(s || run && !level ? undefined : "Schnelles Spiel:")}
-    <div class="row"><button type="button" data-act="campaign">Kampagne<small>${camp ? `Angefangen: Level ${levelNo(camp.level)}, ${LEVELS[camp.level].name}` : done ? `${done} von ${levelKeys.length} Leveln gewonnen` : "Kurze Level, nach und nach neue Türme"}</small></button><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
+    <div class="row"><button type="button" data-act="campaign">Kampagne<small>${camp ? `Angefangen: Level ${levelNo(camp.level)}, ${LEVELS[camp.level].name}` : done ? progress() : "Kurze Level, nach und nach neue Türme"}</small></button><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
 }
 /* ---- Kampagne: Levelkarte ---- */
+const progress = () => `${wonLevels().size} von ${levelKeys.length} Leveln, ${countStars()} von ${levelKeys.length * 3} Sternen`;
+// Die drei Sterne eines Levels. now: in diesem Versuch geschafft, nur auf dem Ergebnisbildschirm
+function starList(key, now) {
+  const have = starsOf(key), text = goalTexts(LEVELS[key]); text[2] += goalNote(LEVELS[key]);
+  return `<ul class="stars">${text.map((t, i) => `<li class="${have[i] ? "" : "off"}"><b>${have[i] ? "★" : "☆"}</b> ${t}${now && have[i] && !now[i] ? " <small>(schon geholt)</small>" : now && !have[i] ? " <small>(fehlt noch)</small>" : ""}</li>`).join("")}</ul>`;
+}
 // Platz von Level i auf der Karte in Prozent. Der Weg reicht für mindestens sechs Level und verliert sich danach im Wald
 const nodeAt = i => [(i + 0.6) * 100 / Math.max(6.2, levelKeys.length + 0.2), 60 + 11 * Math.sin(i * 1.9 + 0.4)];
 let picked = null;                     // auf der Karte gewähltes Level
@@ -2111,7 +2142,7 @@ function campaignMenu(pick) {
   picked = pick || now || (d && d.level) || levelKeys.find(k => !w.has(k) && levelOpen(k)) || levelKeys[0];
   openMenu(`<div id="chart"><canvas aria-hidden="true"></canvas><h1>Kampagne</h1>${levelKeys.map((k, i) => {
     const state = w.has(k) ? "won" : levelOpen(k) ? "open" : "shut", [x, y] = nodeAt(i);
-    return `<button type="button" class="node ${state}" data-node="${k}" style="left:${x}%;top:${y}%" aria-label="Level ${i + 1}, ${LEVELS[k].name}, ${{ won: "gewonnen", open: "offen", shut: "gesperrt" }[state]}"${state === "shut" ? ` disabled title="Gewinne zuerst Level ${i}"` : ""}>${state === "shut" ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor"/></svg>' : i + 1}<span>${state === "won" ? "✓ " : ""}${LEVELS[k].name}</span></button>`;
+    return `<button type="button" class="node ${state}" data-node="${k}" style="left:${x}%;top:${y}%" aria-label="Level ${i + 1}, ${LEVELS[k].name}, ${{ won: "gewonnen", open: "offen", shut: "gesperrt" }[state]}${state === "won" ? `, ${countStars([k])} von 3 Sternen` : ""}"${state === "shut" ? ` disabled title="Gewinne zuerst Level ${i}"` : ""}>${state === "shut" ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor"/></svg>' : `${i + 1}<em aria-hidden="true">${starsOf(k).map(on => on ? "★" : "☆").join("")}</em>`}<span>${state === "won" ? "✓ " : ""}${LEVELS[k].name}</span></button>`;
   }).join("")}</div><div id="brief" aria-live="polite"></div>`, "campaign");
   briefing(); $("sheet").querySelector(`[data-node="${picked}"]`).focus({ preventScroll: true });
 }
@@ -2122,6 +2153,7 @@ function briefing() {                  // Beschreibung des gewählten Levels
   $("brief").innerHTML = `<h2>Level ${levelNo(picked)}: ${m.name}</h2><p>${m.text}</p>
     <p><span class="k">${m.waves.length} Wellen:</span> ${foes.map(f => `${f.name} <span class="k">(${traits(f).join(", ")})</span>`).join(", ")}</p>
     ${fresh.length ? `<p><span class="k">${fresh.length > 1 ? "Neue Türme" : "Neuer Turm"}:</span> <b class="gold">${fresh.map(t => TOWERS[t].name).join(", ")}</b></p>` : ""}
+    ${starList(picked)}
     <div class="row">${here ? `<button type="button" class="main" data-act="resume">Weiterspielen<small>Welle ${S.wave} von ${m.waves.length}</small></button>` : saved ? `<button type="button" class="main" data-act="loadlevel">Fortsetzen<small>nach Welle ${+d.wave}, ${+d.lives} Leben</small></button>` : ""}
     <button type="button" class="${here || saved ? "" : "main"}" data-level="${picked}">${here || saved ? "Neu beginnen" : "Level starten"}<small>${m.start.lives} Leben, ${m.start.gold} Gold</small></button><button type="button" data-act="main">Zurück<small>zum Hauptmenü</small></button></div>`;
 }
@@ -2146,7 +2178,7 @@ function paintChart() {
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
 function start(diff, level) { quitNet(); S = sim.reset(diff, 1, { level }); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
-function begin() { FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; casting = false; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
+function begin() { goalState = null; FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; casting = false; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
 function finish(won) {
   mode = null; casting = false; sound.play(won ? "win" : "lose");
   if (coop()) { return resultMenu(); }
@@ -2161,12 +2193,13 @@ function finish(won) {
     <div class="row"><button type="button" data-act="main">Hauptmenü</button></div>`);
 }
 function levelResult(victory) {
-  const key = S.map, first = victory && !wonLevels().has(key), next = levelKeys[levelNo(key)], fresh = first && next ? newTowers(next) : [], past = Math.max(0, S.wave - 1); if (victory) winLevel(key);
+  const key = S.map, first = victory && !wonLevels().has(key), next = levelKeys[levelNo(key)], fresh = first && next ? newTowers(next) : [], past = Math.max(0, S.wave - 1); if (victory) winLevel(key, sim.goals());
   openMenu(`<h1>${victory ? "Sieg!" : "Das Tor ist gefallen"}</h1>
     <p><b class="gold">Level ${levelNo(key)}: ${sim.map.name}.</b> ${victory ? `Alle Wellen sind überstanden, das Tor steht mit ${S.lives} Leben.` : `Du hast ${past} von ${sim.lastWave} Wellen überstanden.`} ${S.kills} Gegner besiegt.</p>
+    ${starList(key, victory ? [true, ...sim.goals()] : [false, false, false])}
     ${fresh.length ? `<p>Freigeschaltet: <b class="gold">${fresh.map(t => TOWERS[t].name).join(", ")}</b></p>` : ""}
     ${victory && next ? `<p><b>Level ${levelNo(next)}: ${LEVELS[next].name}.</b> ${LEVELS[next].text}</p>` : victory ? "<p>Das war das letzte Level. Weitere folgen.</p>" : ""}
-    <div class="row">${victory && next ? `<button type="button" class="main" data-level="${next}">Nächstes Level<small>${LEVELS[next].name}</small></button>` : ""}<button type="button" class="${victory ? "" : "main"}" data-level="${key}">${victory ? "Noch einmal" : "Erneut versuchen"}<small>${sim.map.name}</small></button><button type="button" class="${victory && !next ? "main" : ""}" data-act="campaign">Zur Levelkarte<small>${wonLevels().size} von ${levelKeys.length} Leveln gewonnen</small></button></div>`);
+    <div class="row">${victory && next ? `<button type="button" class="main" data-level="${next}">Nächstes Level<small>${LEVELS[next].name}</small></button>` : ""}<button type="button" class="${victory ? "" : "main"}" data-level="${key}">${victory ? "Noch einmal" : "Erneut versuchen"}<small>${sim.map.name}</small></button><button type="button" class="${victory && !next ? "main" : ""}" data-act="campaign">Zur Levelkarte<small>${countStars()} von ${levelKeys.length * 3} Sternen</small></button></div>`);
 }
 
 /* ---- Gemeinsam spielen ---- */
