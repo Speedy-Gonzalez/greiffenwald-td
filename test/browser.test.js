@@ -668,7 +668,7 @@ test("Koop: Zauber wählen und wirken, über eine Prüfung abstimmen", { skip },
 
 test("Koop: Zauber, Türme und Markierungen aus einem langen Bild halten die Darstellung nicht an", { skip }, async t => {
   const { a, b, room } = await coop(t); room.sim.S.wave = 4;
-  for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.wave === 4); }
+  for (const p of [a, b]) { await p.evaluate(() => net.send({ m: "sync" })); await p.waitForFunction(() => S.wave === 4); await p.evaluate(() => { net.desyncs = 0; }); }   // der Eingriff selbst ist eine Abweichung
   // Aktionen treffen erst ein, nachdem das laufende Bild schon 300 ms gerechnet hat. stretch: stärkste Verzerrung wachsender Türme
   await a.evaluate(() => {
     const apply = sim.apply, scale = ctx.scale; window.late = []; window.stretch = 0;
