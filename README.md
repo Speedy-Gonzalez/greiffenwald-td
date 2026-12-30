@@ -147,6 +147,9 @@ Die Gegnerstärke insgesamt regelt `hp`. Nach der letzten Welle ist ein Level ge
 
 ## Balancing messen
 `npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Im Koop zaubern die Bots und lehnen Prüfungen ab. `--zauber ohne,gemischt,meteor` und `--pruefung nie,eile,fell,horde` spielen dieselben Partien mit verschiedenen Einstellungen und stellen sie gegenüber. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.
+
+Level der Kampagne misst `npm run balance -- --level 1-6` (auch einzeln, nach Schlüssel wie `raeuberfurt` oder mit `alle`). Die Bots bauen dort nur die Türme, die das Level erlaubt. Je Level zeigt die Ausgabe Siegquote, verlorene Leben und die Wellen, in denen sie verloren gingen. Ohne `--bot` spielen `passend`, `früh`, `zufall` und je Turm des Levels einer, der auf ihn verzichtet. Dazu passen `--partien` und `--json`, nicht aber Spielerzahl, Stufe, Zauber und Prüfung.
+
 Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich vor und nach einer Änderung, nicht die Siegquote für sich.
 
 ## Aufbau
