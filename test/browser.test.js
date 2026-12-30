@@ -138,11 +138,27 @@ test("Kampagne: Level gewinnen, nächstes Level und Turm frei, Fortschritt über
   await page.evaluate(() => { S.wave = 3; S.lives = 0; S.over = true; finish(false); }); assert.match(await page.textContent("#sheet"), /Das Tor ist gefallen.*2 von 8 Wellen/s); assert.equal(await page.locator('[data-level="raeuberfurt"]').count(), 0);
   await page.click('[data-act="campaign"]'); assert.ok(await node("raeuberfurt").isDisabled()); await page.click('[data-level="waldrand"]'); assert.deepEqual(await page.evaluate(() => [S.map, S.wave, S.towers.length]), ["waldrand", 0, 0]);
 
-  await winLevel(page); assert.match(await page.textContent("#sheet"), /Freigeschaltet: Klingenturm/); assert.deepEqual(await page.evaluate(() => store.get("-kampagne")), { won: ["waldrand"] });
+  await winLevel(page); assert.match(await page.textContent("#sheet"), /Freigeschaltet: Klingenturm/); assert.deepEqual(await page.evaluate(() => store.get("-kampagne").won), ["waldrand"]);
   await page.reload(); await page.click('[data-act="campaign"]'); assert.match(await node("waldrand").getAttribute("aria-label"), /gewonnen/); assert.match(await page.textContent("#brief"), /Räuberfurt.*Neuer Turm:.*Klingenturm/s);
   await node("waldrand").click(); await page.click('[data-level="waldrand"]'); await winLevel(page); assert.doesNotMatch(await page.textContent("#sheet"), /Freigeschaltet/, "nur beim ersten Mal");
   await page.click('[data-level="raeuberfurt"]'); assert.deepEqual(await towers(), ["Pfeilturm (Q)", "Klingenturm (W)", "Palisade (Y)"]); await build(page, "W", "klinge");
-  await winLevel(page); assert.match(await page.textContent("#sheet"), /letzte Level/); assert.deepEqual(await page.evaluate(() => [store.get("-kampagne"), store.get("-level"), bests()]), [{ won: ["waldrand", "raeuberfurt"] }, null, {}]);
+  await winLevel(page); assert.match(await page.textContent("#sheet"), /letzte Level/); assert.deepEqual(await page.evaluate(() => [store.get("-kampagne").won, store.get("-level"), bests()]), [["waldrand", "raeuberfurt"], null, {}]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("Kampagne: Sterne im Spiel, im Ergebnis und auf der Karte, über mehrere Versuche gesammelt", { skip }, async t => {
+  const page = await open(t, base), goals = () => page.evaluate(() => { ui(true); return $("goals").innerText.split("\n").map(l => l.trim()); }), list = () => page.evaluate(() => [...document.querySelectorAll(".stars li")].map(l => l.textContent.trim())), saved = () => page.evaluate(() => store.get("-kampagne").stars);
+  await page.evaluate(() => store.set("-kampagne", { won: ["waldrand"] })); await page.click('[data-act="campaign"]');                          // Fortschritt von vor den Sternen
+  assert.deepEqual(await list(), ["☆ Level gewinnen", "☆ höchstens 2 Leben verlieren", "☆ ohne Klingenturm"]); assert.match(await page.getAttribute('[data-node="waldrand"]', "aria-label"), /1 von 3 Sternen/);
+  await page.click('[data-level="raeuberfurt"]'); assert.deepEqual(await goals(), ["★ höchstens 2 Leben verlieren 0 von 2", "★ ohne Klingenturm"]); assert.match(await page.evaluate(() => towerTip("klinge")), /Kostet dich den Stern/);
+  await build(page, "W", "klinge"); await page.evaluate(() => { act({ c: "sell", id: S.towers[0].id }); ui(true); }); assert.deepEqual(await goals(), ["★ höchstens 2 Leben verlieren 0 von 2", "☆ ohne Klingenturm verfehlt"]); assert.match(await page.textContent("#log"), /Stern verpasst: ohne Klingenturm/);
+  await winLevel(page); assert.deepEqual(await list(), ["★ Level gewinnen", "★ höchstens 2 Leben verlieren", "☆ ohne Klingenturm (fehlt noch)"]); assert.deepEqual(await saved(), { waldrand: [], raeuberfurt: [2] });
+  // Zweiter Versuch: Stern 3, dafür zu viele Leben verloren. Stern 2 bleibt
+  await page.click('[data-level="raeuberfurt"]'); await page.evaluate(() => { S.lives -= 3; }); assert.deepEqual(await goals(), ["☆ höchstens 2 Leben verlieren verfehlt", "★ ohne Klingenturm"]);
+  await winLevel(page); assert.deepEqual(await list(), ["★ Level gewinnen", "★ höchstens 2 Leben verlieren (schon geholt)", "★ ohne Klingenturm"]); assert.deepEqual(await saved(), { waldrand: [], raeuberfurt: [2, 3] });
+  await page.reload(); assert.match(await page.textContent('[data-act="campaign"]'), /2 von 2 Leveln, 4 von 6 Sternen/); await page.click('[data-diff="normal"]'); await page.evaluate(() => ui(true)); assert.ok(await page.isHidden("#goals"));
+  // Unsinn im Speicher zählt nicht
+  assert.deepEqual(await page.evaluate(() => [5, null, [], { waldrand: 2 }, { waldrand: ["2", 1, 9, null] }, { fehlt: [2, 3] }].map(stars => { starSet.clear(); wonSet.clear(); store.set("-kampagne", { won: ["waldrand"], stars }); return countStars(); })), [1, 1, 1, 1, 1, 1]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -167,7 +183,7 @@ test("Kampagne: Beschädigter Fortschritt und vertauschte Spielstände stören n
     await page.evaluate(([k, raw]) => localStorage.setItem(k, raw), [key + "-kampagne", raw]); await page.reload(); await page.click('[data-act="campaign"]');
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-node]")].map(b => b.disabled)), [false, true], raw);
   }
-  await page.click('[data-level="waldrand"]'); await winLevel(page); assert.deepEqual(await page.evaluate(() => store.get("-kampagne")), { won: ["waldrand"] });
+  await page.click('[data-level="waldrand"]'); await winLevel(page); assert.deepEqual(await page.evaluate(() => store.get("-kampagne").won), ["waldrand"]);
   await page.click('[data-level="raeuberfurt"]'); await build(page, "Q", "pfeil");
   await page.evaluate(() => { const l = store.get("-level"), q = createSim(); q.reset("leicht"); store.set("-save", l); store.set("-level", q.saveData()); });       // jeder Stand am falschen Platz
   await page.reload(); assert.equal(await page.locator('[data-act="load"]').count(), 0); await page.click('[data-act="campaign"]'); assert.equal(await page.locator('[data-act="loadlevel"]').count(), 0);

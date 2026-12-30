@@ -8,9 +8,10 @@ Tower Defense für einen Spieler oder im Koop für 2 bis 12 Spieler.
 Im Menü gibt es zwei Spielarten:
 
 - **Schnelles Spiel:** eine Karte mit 30 Wellen in drei Schwierigkeiten, alle Türme von Anfang an, nach dem Sieg endlos weiter.
-- **Kampagne:** kurze Level mit eigener Karte, ausgewählt auf einer Levelkarte (Maus oder Pfeiltasten und Eingabe). Ein Sieg öffnet das nächste Level und damit oft einen neuen Turm. Gesperrte Türme zeigt das Baumenü mit einem Schloss. Gewonnene Level lassen sich wiederholen, mit den Türmen dieses Levels. Bisher gibt es zwei Level als Entwurf.
+- **Kampagne:** kurze Level mit eigener Karte, ausgewählt auf einer Levelkarte (Maus oder Pfeiltasten und Eingabe). Ein Sieg öffnet das nächste Level und damit oft einen neuen Turm. Gesperrte Türme zeigt das Baumenü mit einem Schloss. Gewonnene Level lassen sich wiederholen, mit den Türmen dieses Levels.
+  Je Level gibt es bis zu drei **Sterne**: für den Sieg, für wenige verlorene Leben und für ein besonderes Ziel, etwa „ohne Klingenturm“ oder „höchstens 6 Türme zugleich“. Stern 2 und 3 lassen sich in verschiedenen Versuchen holen, brauchen aber jeweils einen Sieg. Ein verfehltes Ziel bleibt für den Versuch verfehlt, auch wenn man den Turm wieder verkauft. Sterne gehen nie verloren und machen nicht stärker. Bisher gibt es zwei Level als Entwurf.
 
-Beide haben einen eigenen Spielstand. Gespeichert wird im Browser, in der Kampagne ein angefangenes Level und welche Level gewonnen sind. Wer die Browserdaten löscht, fängt von vorn an.
+Beide haben einen eigenen Spielstand. Gespeichert wird im Browser, in der Kampagne ein angefangenes Level, die gewonnenen Level und die Sterne. Wer die Browserdaten löscht, fängt von vorn an.
 
 Escape bricht Bauen, Zielwahl oder Auswahl ab. Ist nichts davon aktiv, öffnet es das Menü, noch einmal Escape setzt das Spiel fort. Das gilt auch im Koop, dort läuft die Partie währenddessen weiter.
 
@@ -141,6 +142,7 @@ Die Level der Kampagne stehen als reine Daten in `LEVELS` in `sim.js`, in der Re
 | `start` | Gold, Holz und Leben zu Beginn |
 | `waves` | je Welle Gegnerart (Nummer in `WAVES`) und Stärke (so stark wie diese Welle im normalen Einzelspiel) |
 | `towers` | erlaubte Türme, andere lehnt die Simulation ab |
+| `stars` | Ziele für Stern 2 und 3. `lost`: so viele Leben dürfen höchstens verloren gehen. `goal`: `{ without: "klinge" }` verbietet einen Turm, `{ towers: 6 }` begrenzt die Türme, die zugleich stehen (ohne Palisaden) |
 | `version` | erhöhen, wenn sich `points` oder `land` ändern; ältere Spielstände bekommen ihre Türme dann erstattet |
 
 Die Gegnerstärke insgesamt regelt `hp`. Nach der letzten Welle ist ein Level gewonnen, einen Endlosmodus gibt es dort nicht. `sim.reset("normal", 1, { level: "waldrand" })` startet eines. Nach Änderungen `SIM_VERSION` erhöhen. Die Tests prüfen Karte und Wege jedes Levels.

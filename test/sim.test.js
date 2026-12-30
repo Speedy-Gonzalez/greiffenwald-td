@@ -362,6 +362,7 @@ for (const id of Object.keys(LEVELS)) test(`Level ${id}: Karte, Wellen und Türm
   const m = LEVELS[id], { land, lanes, start, waves, towers } = m, W = land[0].length, H = land.length, s = createSim(); s.reset("normal", 1, { level: id });
   assert.ok(isNaN(id)); assert.deepEqual(JSON.parse(JSON.stringify(m)), m, "reine Daten"); assert.ok(Number.isInteger(m.version) && m.hp > 0 && m.gold > 0);
   assert.ok([start.gold, start.wood].every(v => Number.isInteger(v) && v >= 0) && start.lives > 0); assert.ok(towers.length && towers.every(t => TYPES.includes(t)));
+  assert.ok(Number.isInteger(m.stars.lost) && m.stars.lost >= 0 && m.stars.lost < start.lives - 1); const { goal } = m.stars; assert.equal(Object.keys(goal).length, 1); assert.ok(goal.without ? towers.includes(goal.without) && towers.some(t => t !== goal.without && t !== "wall") : Number.isInteger(goal.towers) && goal.towers > 0);
   assert.ok(waves.length); for (const [kind, strength = 1] of waves) assert.ok(kind >= 1 && kind <= 30 && strength >= 1);
   const rivers = l => (l.match(/[~=]+/g) || []).length;
   for (const l of land) { assert.equal(l.length, W); assert.match(l, /^[.~=otr]+$/); assert.equal(rivers(l), rivers(land[0])); }
@@ -407,6 +408,29 @@ test("Level: nur erlaubte Türme, Regeln wie allein; danach ist das Schnelle Spi
   assert.throws(() => s.reset("normal", 2, { level: "probe" })); for (const level of ["fehlt", "constructor", "1"]) assert.throws(() => s.reset("normal", 1, { level }));
   s.reset("schwer"); const f = createSim(); f.reset("schwer"); assert.equal(s.hash(), f.hash()); assert.deepEqual(s.snapshot(), f.snapshot()); assert.equal(s.lastWave, 30); assert.equal(s.map, MAPS[1]);
   assert.equal(s.apply(0, { c: "build", t: "klinge", x: 4, y: 4 }), null);
+});
+
+// Räumt alle Wellen ab, ohne dass jemand durchkommt
+const winAll = s => { while (!s.S.over) { call(s); run(s, () => { for (const c of s.S.creeps) { c.hp = 0; c.dotT = c.dots = 1; } return s.S.over || s.S.timer !== null; }); } assert.ok(s.S.won); };
+const goalLevel = goal => { LEVELS.ziel = { ...LEVELS.probe, towers: ["pfeil", "klinge", "wall"], stars: { lost: 1, goal } }; const s = createSim(); s.reset("normal", 1, { level: "ziel" }); s.S.players[0].gold = 1e4; return s; };
+const put = (s, t, x, y = 5) => assert.equal(s.apply(0, { c: "build", t, x, y }), null), sellLast = s => assert.equal(s.apply(0, { c: "sell", id: s.S.towers.at(-1).id }), null), again = s => { const d = JSON.parse(JSON.stringify(s.saveData())), l = createSim(); assert.ok(validSave(d)); l.loadData(d); return l; };
+
+test("Sterne: wenige Leben verlieren, geschafft und verfehlt, auch nach dem Laden", () => {
+  let s = goalLevel({ towers: 2 }); const leak = n => { call(s); run(s, () => { const gone = s.map.start.lives - s.S.lives; for (const c of s.S.creeps) if (gone >= n) { c.hp = 0; c.dotT = c.dots = 1; } return s.S.timer !== null; }); };
+  leak(1); assert.deepEqual([s.S.lives, s.goals()], [4, [true, true]]); const ok = again(s); assert.deepEqual(ok.goals(), [true, true]); winAll(ok); assert.deepEqual(ok.goals(), [true, true]);
+  s = goalLevel({ towers: 2 }); leak(2); assert.deepEqual([s.S.lives, s.goals()], [3, [false, true]]); s = again(s); assert.deepEqual(s.goals(), [false, true]); winAll(s); assert.deepEqual(s.goals(), [false, true]);
+});
+
+test("Sterne: ohne einen Turm und Höchstzahl, Verkaufen und Laden umgehen das Ziel nicht", () => {
+  let s = goalLevel({ without: "klinge" }); put(s, "pfeil", 6); put(s, "wall", 7); assert.deepEqual(again(s).goals(), [true, true]); assert.match(s.apply(0, { c: "build", t: "klinge", x: 6, y: 5 }), /belegt/); assert.equal(s.goals()[1], true, "abgelehnter Bau zählt nicht");
+  put(s, "klinge", 7); assert.equal(s.goals()[1], false); sellLast(s); assert.equal(s.goals()[1], false); s = again(s); assert.equal(s.goals()[1], false); const o = createSim(); o.restore(JSON.parse(JSON.stringify(s.snapshot()))); assert.equal(o.goals()[1], false); assert.equal(o.hash(), s.hash()); winAll(s); assert.deepEqual(s.goals(), [true, false]);
+  s = goalLevel({ without: "klinge" }); put(s, "pfeil", 6); winAll(s); assert.deepEqual(s.goals(), [true, true]);
+  // Höchstens zwei zugleich: Umbauen ist erlaubt, Palisaden zählen nicht
+  s = goalLevel({ towers: 2 }); put(s, "pfeil", 5); put(s, "pfeil", 6); put(s, "wall", 7); sellLast(s); sellLast(s); put(s, "pfeil", 6); assert.equal(s.goals()[1], true); const fine = again(s); winAll(fine); assert.deepEqual(fine.goals(), [true, true]);
+  put(s, "wall", 7); put(s, "pfeil", 7); assert.equal(s.goals()[1], false); sellLast(s); assert.equal(again(s).goals()[1], false);
+  // Stand ohne die Angabe (vor den Sternen) gilt weiter, was dort steht zählt; Unsinn nicht
+  const d = goalLevel({ without: "klinge" }); put(d, "klinge", 6); const { missed, ...old } = d.saveData(); assert.equal(missed, true); assert.ok(validSave(old)); const l = createSim(); l.loadData(old); assert.equal(l.goals()[1], false); assert.ok(!validSave({ ...old, missed: "nein" }));
+  delete LEVELS.ziel;
 });
 
 test("Level: Spielstand laden und übertragen, ungültige werden erkannt, alte Stände des Schnellen Spiels gelten weiter", () => {
