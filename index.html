@@ -1097,7 +1097,7 @@ const sim = createSim({
     if (c.boss) { shake = 1; flash(c.x, c.y, 3, "#ffd27a"); FX.push({ k: "ring", x: c.x, y: c.y, r: 3, col: "#ffd27a", t: 0, life: 0.6 }); puff(c.x, c.y - 0.3, "#f4c542", 30, true); }
     if (!c.immune) decal({ x: c.x, y: c.y, r: c.boss ? 0.5 : 0.2, col: SKIN[c.name][1].bones ? "#cfc8ae" : "#4a1410" });
     if (c.boss) sound.play("slain"); else sfx(c.look === "brute" && c.immune ? "crumble" : "kill", c);
-    if (c.boss) say(`${c.name} besiegt: +${MAPS[S.map].wood} Holz${joined && ownerOf(c.lane) !== me ? ` für ${nameOf(ownerOf(c.lane))}` : ""}`, "good");
+    if (c.boss) say(`${c.name} besiegt: +${sim.map.wood} Holz${joined && ownerOf(c.lane) !== me ? ` für ${nameOf(ownerOf(c.lane))}` : ""}`, "good");
   },
   fired(t, kind, x) {
     if (kind === "ring") { FX.push({ k: "ring", x: t.x, y: t.y, t: 0, life: 0.22, r: x, col: "#e6eef2" }); }
@@ -1182,7 +1182,7 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let mapNo = 0, seats = 0, LANTERNS = [], ROCKS = [], FLIES = [], EDGES = [], RUNE_NO = [];
 function syncMap() {
   if (S.map === mapNo && S.players.length === seats) { if (cam && !joined) { goHome(); placeCam(); } return; }
-  mapNo = S.map; seats = S.players.length; useMap(MAPS[mapNo], seats); hover = preview = null;
+  mapNo = S.map; seats = S.players.length; useMap(sim.map, seats); hover = preview = null;
   LANTERNS = BRIDGES.flatMap(([x, y, w]) => [[x - 0.85, y - 0.75], [x + w - 0.15, y - 0.75]]);
   ROCKS = LAND.flatMap((l, y) => [...l].flatMap((c, x) => "otr".includes(c) ? [{ x, y, c }] : [])).map((o, i) => ({ ...o, v: i % 3 }));   // feste Hindernisse
   // Runen zählen je Spieler neu
@@ -1190,7 +1190,7 @@ function syncMap() {
   cam = zoom = null; const R = rng(99); FLIES = Array.from({ length: Math.round(36 * W * H / 364) }, () => [R() * W, R() * H, R() * 6, 0.3 + R() * 0.5]);
   // Umriss jedes Baugebiets als Liste von Kanten
   EDGES = S.players.map((_, k) => { const out = [], z = (x, y) => x > 0 && y > 0 && x < W - 1 && y < H - 1 && sim.zoneOf(x, y) === k && !"~=".includes(LAND[y][x]);
-    if (MAPS[mapNo].zones) for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (z(x, y)) { if (!z(x - 1, y)) out.push([x - 0.5, y - 0.5, x - 0.5, y + 0.5]); if (!z(x + 1, y)) out.push([x + 0.5, y - 0.5, x + 0.5, y + 0.5]); if (!z(x, y - 1)) out.push([x - 0.5, y - 0.5, x + 0.5, y - 0.5]); if (!z(x, y + 1)) out.push([x - 0.5, y + 0.5, x + 0.5, y + 0.5]); }
+    if (sim.map.zones) for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (z(x, y)) { if (!z(x - 1, y)) out.push([x - 0.5, y - 0.5, x - 0.5, y + 0.5]); if (!z(x + 1, y)) out.push([x + 0.5, y - 0.5, x + 0.5, y + 0.5]); if (!z(x, y - 1)) out.push([x - 0.5, y - 0.5, x + 0.5, y - 0.5]); if (!z(x, y + 1)) out.push([x - 0.5, y + 0.5, x + 0.5, y + 0.5]); }
     return out; });
   if (terrain && terrain.close) terrain.close();
   terrain = null; sizeKey = ""; resize();
@@ -1203,7 +1203,7 @@ function resize() {
   if (!r.width || !r.height || key === sizeKey) return;
   sizeKey = key;
   cv.width = r.width * dpr; cv.height = r.height * dpr;
-  if (mapNo > 1) { zoom = null; if (!cam) goHome(); placeCam(); if (!terrain) paintBigMap(); return; }
+  if (big()) { zoom = null; if (!cam) goHome(); placeCam(); if (!terrain) paintBigMap(); return; }
   forgetSizes();
   const s = Math.min(r.width / (W - 0.6), r.height / (H - 0.2)) * dpr;
   view = { s, b: s, dpr, w: cv.width, h: cv.height, ox: (cv.width - W * s) / 2 + s / 2, oy: (cv.height - H * s) / 2 + s / 2 };
@@ -1217,7 +1217,7 @@ const ZOOMS = [1, 1.4, 1.9, 2.6, 3.5];          // Stufe 0: ganze Karte sichtbar
 let cam = null, pan = null, pointer = null;
 let zoom = null;                       // laufender Übergang zur Stufe cam.z: k aktuelle Vergrößerung, Feld x, y bleibt auf Bildpunkt px, py
 const keysDown = new Set(), touches = new Map();
-const big = () => mapNo > 1, zoomAt = z => z ? ZOOMS[z] * Math.max(1, W / 81, H / 51) : 1;
+const big = () => seats > 1, zoomAt = z => z ? ZOOMS[z] * Math.max(1, W / 81, H / 51) : 1;
 function placeCam() {
   const { width: w, height: h } = cv, dpr = Math.min(devicePixelRatio || 1, maxDpr), s = Math.min(w / (W - 0.6), (h - BAR * dpr) / (H - 0.2)) * (zoom ? zoom.k : zoomAt(cam.z)), old = view.b;
   // b: Größe, in der die Figuren gemalt sind. Während des Übergangs werden sie nur gestreckt, erst am Ziel entstehen sie neu
@@ -1230,7 +1230,7 @@ function placeCam() {
   aimPointer();
 }
 function goHome() {                      // auf das eigene Gebiet
-  const own = MAPS[mapNo].zones[me] || MAPS[mapNo].zones[0], [a, b, c, d] = own[0];
+  const own = sim.map.zones[me] || sim.map.zones[0], [a, b, c, d] = own[0];
   cam = { x: (a + c) / 2, y: (Math.min(...own.map(z => z[1])) + Math.max(...own.map(z => z[3]))) / 2, z: cam ? cam.z : 2 }; zoom = null;
 }
 function moveCam(x, y) { if (!cam) return; cam.x = x; cam.y = y; if (zoom) Object.assign(zoom, { x, y, px: view.w / 2, py: view.h / 2 }); placeCam(); }
@@ -1290,7 +1290,7 @@ function drawMini(now) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(miniBack, 0, 0); g.fillStyle = "#0004"; g.fillRect(0, 0, w, h); g.setTransform(k, 0, 0, k, k / 2, k / 2);
   LANES.forEach((l, i) => dot(...l.points[0], 1.1, PCOL[l.owner])); dot(...GATE, 1.3, "#f4c542");
   g.font = `700 ${Math.max(5, H / 11)}px 'Alegreya Sans', sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 1; g.strokeStyle = "#0b0f12";
-  S.players.forEach((_, i) => { const z = MAPS[mapNo].zones && MAPS[mapNo].zones[i][0]; if (z) { const x = (z[0] + z[2]) / 2, y = (z[1] + z[3]) / 2; g.strokeText(i + 1, x, y); g.fillStyle = PCOL[i]; g.fillText(i + 1, x, y); } });
+  S.players.forEach((_, i) => { const z = sim.map.zones && sim.map.zones[i][0]; if (z) { const x = (z[0] + z[2]) / 2, y = (z[1] + z[3]) / 2; g.strokeText(i + 1, x, y); g.fillStyle = PCOL[i]; g.fillText(i + 1, x, y); } });
   for (const t of S.towers) dot(t.x, t.y, 0.5, t.owner < 0 ? SHARED : PCOL[t.owner]);
   for (const o of S.creeps) dot(o.x, o.y, o.boss ? 1.4 : 0.6, o.boss ? "#ff2a1a" : "#ff6a4a");
   for (const p of pings) { const q = ageOf(now, p.t) / 830 % 1; g.strokeStyle = PCOL[p.p]; g.lineWidth = 0.6; g.beginPath(); g.arc(p.x, p.y, 1 + q * 4, 0, TAU); g.stroke(); }
@@ -1309,7 +1309,7 @@ function startPainters() {
         lend = true; const b = bakeJob(d); lend = false; const { data } = b.c.getContext("2d").getImageData(0, 0, ...b.size); b.c = null; b.pixels = data; postMessage(b, [data.buffer]);
       } catch (e) { postMessage({ error: String(e) }); }
     };`;
-    const url = URL.createObjectURL(new Blob([`"use strict"; const MAPS = ${JSON.stringify(MAPS)};\n`, $("malen").textContent, main], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob([`"use strict"; const MAPS = ${JSON.stringify({ ...MAPS, ...LEVELS })};\n`, $("malen").textContent, main], { type: "text/javascript" }));
     for (let i = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) >> 1)); i > 0; i--) {
       const w = new Worker(url); w.jobs = []; painters.push(w); w.onerror = e => { e.preventDefault(); stopPainters(e.message); };
       w.onmessage = ({ data }) => { if (data.error) return stopPainters(data.error); const j = w.jobs.shift();
@@ -1478,8 +1478,8 @@ const creepFrame = (c, side, px, i, field) => pick(creepSet(c, side, px, field),
 // Laufende und nächste Welle auf Vorrat
 function prebake() {
   for (const n of [S.wave, S.wave + 1]) {
-    if (n < 1 || (n > LAST_WAVE && !S.endless)) continue;
-    for (const c of mapNo > 1 ? [waveInfo(n), escortInfo(n)] : [waveInfo(n)]) for (const side of [1, -1]) {
+    if (n < 1 || (n > sim.lastWave && !S.endless)) continue;
+    for (const c of big() ? [sim.waveOf(n), escortInfo(n)] : [sim.waveOf(n)]) for (const side of [1, -1]) {
       const px = creepSize(c);
       const set = creepSet(c, side, px, true);
       for (let i = 0; i < PHASES; i++) if (!set[i]) { if (painters.length) request(set, i, creepSpec(c, side, px, i), 1); else if (performance.now() >= bakeUntil) return; else set[i] = bakeJob(creepSpec(c, side, px, i)); }
@@ -1648,22 +1648,22 @@ function draw(now) {
   const { s, ox, oy } = view, t = still ? 0 : now / 1000, dt = Math.min(0.1, (now - lastDraw) / 1000), world = () => ctx.setTransform(s, 0, 0, s, ox, oy); lastDraw = now; bakeUntil = performance.now() + 7;
   const goal = skyColor(dayPhase()); sky = sky ? sky.map((v, i) => v + (goal[i] - v) * Math.min(1, dt * 0.5)) : goal;
   shake = Math.max(0, shake - dt * 1.6); wound = Math.max(0, wound - dt * 1.4);
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; if (terrain && mapNo === 1 && ground0.w === view.w && ground0.h === view.h) ctx.drawImage(terrain, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; if (terrain && !big() && ground0.w === view.w && ground0.h === view.h) ctx.drawImage(terrain, 0, 0);
   else {                                 // neue Größe, Gelände noch in Arbeit: altes passend zum Spielfeld einsetzen
     box(ctx, 0, 0, view.w, view.h, "#142011"); const k = s / ground0.s; ctx.drawImage(terrain, ox - ground0.ox * k, oy - ground0.oy * k, ground0.w * k, ground0.h * k);
   } world(); if (shake && !still) ctx.translate(Math.sin(now * 0.07) * shake * 0.1, Math.cos(now * 0.09) * shake * 0.08);
   if (!lean) drawRiver(t);
   for (const d of DECALS) { ctx.globalAlpha = Math.min(1, (d.life - d.t) / 2) * 0.6; if (d.burn) { shadow(ctx, d.x, d.y, d.r, d.r * 0.7, 1); } else for (let i = 0; i < 5; i++) ell(ctx, d.x + Math.cos(i * 2.4 + d.r * 50) * d.r * 0.7, d.y + 0.12 + Math.sin(i * 2.4) * d.r * 0.4, d.r * (0.55 - i * 0.07), d.r * (0.32 - i * 0.04), d.col); } ctx.globalAlpha = 1;
   for (let i = 1; i <= RUNES.length; i++) { const [x, y] = RUNES[i - 1], p = 0.6 + Math.sin(t * 2 + i) * 0.25; glow(ctx, x, y, 0.95, "#ffb52e", p * 0.3, 0.75); ell(ctx, x, y, 0.43, 0.34, "#141a18cc"); ctx.strokeStyle = `rgba(255,214,110,${p})`; ctx.lineWidth = 0.03; ctx.setLineDash([0.16, 0.09]); ctx.lineDashOffset = t * 0.12; ctx.beginPath(); ctx.ellipse(x, y, 0.36, 0.28, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#ffe08a"; ctx.font = "700 0.52px Almendra, serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(NUMERAL[RUNE_NO[i - 1]], x, y + 0.03); ctx.textBaseline = "alphabetic"; }
-  for (const p of PORTALS) drawPortal(ctx, t, p); if (mapNo === 1) drawGate(ctx, t); for (const [x, y] of LANTERNS) torch(ctx, x, y, t);
+  for (const p of PORTALS) drawPortal(ctx, t, p); if (!big()) drawGate(ctx, t); for (const [x, y] of LANTERNS) torch(ctx, x, y, t);
   if (mode || S.timer !== null) {           // Weganzeige, beim Bauen mit Vorschau
     const paths = mode && preview && preview.paths ? preview.paths : curPaths();
     for (const k of paths.map((_, i) => i).sort((a, b) => (LANES[a].owner === me) - (LANES[b].owner === me))) {      // eigene Bahn zuletzt, also obenauf
       const own = LANES[k].owner === me;
-      for (const [c, w] of [...(lean ? [] : [["#00000066", 0.13]]), [own ? mode || mapNo > 1 ? "#ffe9a0" : "#ffe9a099" : PCOL[LANES[k].owner] + "cc", 0.07]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash([0.05, 0.3]); ctx.lineDashOffset = -t * 0.8; ctx.lineCap = "round"; ctx.beginPath(); paths[k].forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke(); }
+      for (const [c, w] of [...(lean ? [] : [["#00000066", 0.13]]), [own ? mode || big() ? "#ffe9a0" : "#ffe9a099" : PCOL[LANES[k].owner] + "cc", 0.07]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash([0.05, 0.3]); ctx.lineDashOffset = -t * 0.8; ctx.lineCap = "round"; ctx.beginPath(); paths[k].forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke(); }
     } ctx.setLineDash([]);
   }
-  if (mapNo > 1) drawZones();
+  if (big()) drawZones();
   if (mode) { ctx.fillStyle = "#ff412c2e"; const [a, b, c, e] = seen(1); for (let y = Math.max(1, b | 0); y < Math.min(H - 1, e); y++) for (let x = Math.max(1, a | 0); x < Math.min(W - 1, c); x++) if (LAND[y][x] !== "." || foreign(x, y)) ctx.fillRect(x - 0.5, y - 0.5, 1, 1); }   // hier lässt sich nicht bauen
   if (mode) { ctx.strokeStyle = "#ffffff1c"; ctx.lineWidth = 0.02; ctx.beginPath(); for (let x = 1; x < W; x++) { ctx.moveTo(x - 0.5, 0.5); ctx.lineTo(x - 0.5, H - 1.5); } for (let y = 1; y < H; y++) { ctx.moveTo(0.5, y - 0.5); ctx.lineTo(W - 1.5, y - 0.5); } ctx.stroke(); }
   for (const o of group) { ctx.strokeStyle = "#7dff6a"; ctx.lineWidth = 0.05; ctx.beginPath(); ctx.ellipse(o.x, o.y + 0.22, 0.54, 0.27, 0, 0, TAU); ctx.stroke(); }
@@ -1671,11 +1671,11 @@ function draw(now) {
   else if (sel) { const z = sel.boss ? 1.8 : 1; ctx.strokeStyle = "#ff5a45"; ctx.lineWidth = 0.05; ctx.beginPath(); ctx.ellipse(sel.x, sel.y + 0.2, 0.42 * z, 0.2 * z, 0, 0, TAU); ctx.stroke(); }
 
   const [vx0, vy0, vx1, vy1] = seen(2.5), inView = o => o.x > vx0 && o.x < vx1 && o.y > vy0 && o.y < vy1;
-  const things = [...(mapNo > 1 ? [{ o: { x: 0, y: 0 }, y: GATE[1], k: 3 }] : []), ...ROCKS.filter(inView).map(o => ({ o, y: o.y, k: 2 })), ...S.towers.filter(inView).map(o => ({ o, y: o.y, k: 0 })), ...S.creeps.filter(inView).map(o => ({ o, y: o.y + (o.fly ? 500 : 0), k: 1 }))].sort((p, q) => p.y - q.y || p.o.x - q.o.x);      // gleiche Höhe: von links nach rechts, damit Nachbarn sich immer gleich überdecken
+  const things = [...(big() ? [{ o: { x: 0, y: 0 }, y: GATE[1], k: 3 }] : []), ...ROCKS.filter(inView).map(o => ({ o, y: o.y, k: 2 })), ...S.towers.filter(inView).map(o => ({ o, y: o.y, k: 0 })), ...S.creeps.filter(inView).map(o => ({ o, y: o.y + (o.fly ? 500 : 0), k: 1 }))].sort((p, q) => p.y - q.y || p.o.x - q.o.x);      // gleiche Höhe: von links nach rechts, damit Nachbarn sich immer gleich überdecken
   for (const { o, k } of things) {
     if (!k && lean) { if (o.rageT > 0) glow(ctx, o.x, o.y, 0.75, SPELLS.rausch.col, 0.7); leanTower(o); if (joined && o.owner >= 0 && sim.zoneOf(o.x, o.y) !== o.owner) plate(o.owner, o.x - 0.36, o.y + 0.3); continue; }
     ctx.save(); ctx.translate(o.x, o.y);
-    if (k === 2) { const [name, box] = ROCK_ART[o.c]; if (o.c === "t") ctx.translate(0, 0.25); part(ctx, name, o.c === "t" ? MAPS[mapNo].theme : 0, box, o.v, 3); }
+    if (k === 2) { const [name, box] = ROCK_ART[o.c]; if (o.c === "t") ctx.translate(0, 0.25); part(ctx, name, o.c === "t" ? sim.map.theme : 0, box, o.v, 3); }
     else if (k === 3) drawGate(ctx, t);
     else if (!k) {
       const a = Math.min(1, ageOf(now, o.born || -1e9) / 380), b = 1 + 1.9 * (a - 1) ** 3 + 0.9 * (a - 1) ** 2;
@@ -1762,7 +1762,7 @@ function paintPortrait(now) {
   g.fillStyle = lin(g, 0, 0, 0, 236, "#5c7f86", "#6f8a5a", "#31471f"); g.fillRect(0, 0, 236, 236);
   for (let i = 0; i < 9; i++) { const x = i * 31 - 6, h = 80 + (i * 37 % 40); poly(g, i % 2 ? "#24402f" : "#1c3427", x - 24, 160, x, 160 - h, x + 24, 160); } box(g, 0, 158, 236, 78, lin(g, 0, 158, 0, 236, "#4c6a2e", "#22351a")); glow(g, 40, 20, 170, "#ffe9b0", 0.4);
   if (isTower(sel) || group.length || mode) { const w = mode ? { type: mode, lvl: 0, ang: -0.6, kick: 0 } : sel || group[0]; g.setTransform(148, 0, 0, 148, 118, 168); drawTower(g, w.type, w.lvl, w.ang, w.kick, t); }
-  else { const c = sel || Object.assign({ dir: 1, ph: 0, hit: 0 }, waveInfo(S.wave + 1 > LAST_WAVE && !S.endless ? LAST_WAVE : S.wave + 1)), z = c.boss ? 200 : 215; g.setTransform(z, 0, 0, z, 112, c.fly ? 212 : 172); drawCreep(g, c, t); }
+  else { const c = sel || Object.assign({ dir: 1, ph: 0, hit: 0 }, sim.waveOf(S.wave + 1 > sim.lastWave && !S.endless ? sim.lastWave : S.wave + 1)), z = c.boss ? 200 : 215; g.setTransform(z, 0, 0, z, 112, c.fly ? 212 : 172); drawCreep(g, c, t); }
 }
 let pathCache = null, pathOf = null;
 function curPaths() { if (pathOf !== sim.fields) { pathOf = sim.fields; pathCache = sim.routes(pathOf); } return pathCache; }
@@ -1863,7 +1863,7 @@ $("cast").onpointerenter = $("cast").onfocus = e => { const z = mySpell(); if (z
 $("cast").onpointerleave = $("cast").onblur = () => showTip(null);
 let voteSig = "";
 function renderDock() {
-  const z = mySpell(), coopMap = joined && mapNo > 1; $("stage").classList.toggle("coop", coopMap); $("dock").hidden = !coopMap || S.over; if (!coopMap) { voteSig = ""; $("stage").classList.remove("voting"); return; }
+  const z = mySpell(), coopMap = joined && big(); $("stage").classList.toggle("coop", coopMap); $("dock").hidden = !coopMap || S.over; if (!coopMap) { voteSig = ""; $("stage").classList.remove("voting"); return; }
   const b = $("cast"), cool = Math.ceil(mine().cool); b.hidden = !z || mine().gone;
   if (z) {
     const state = casting ? "Ziel wählen" : S.wave < 1 ? "ab Welle 1" : cool ? `noch ${cool} s` : "bereit", text = `${z.name} (C)|${state}`;
@@ -1894,7 +1894,7 @@ function refreshPreview() {
   const { err, fields } = sim.checkBuild(me, mode, hover[0], hover[1]);
   preview = { err, paths: fields ? sim.routes(fields) : null };
 }
-function specialize(k) { if (mapNo > 1 && myTower(sel) && specCost(sel) && fail(act({ c: "spec", id: sel.id, k }))) ui(true); }
+function specialize(k) { if (big() && myTower(sel) && specCost(sel) && fail(act({ c: "spec", id: sel.id, k }))) ui(true); }
 const COMMANDS = {
   U: { label: "Aufwerten", run: () => { if (myTower(sel) && fail(act({ c: "up", id: sel.id }))) ui(true); } },
   1: { label: "Spezialisierung 1", run: () => specialize(0) }, 2: { label: "Spezialisierung 2", run: () => specialize(1) },
@@ -1942,7 +1942,7 @@ function renderCard() {
       if (up) list.push(cardButton("U", "Aufwerten", g => { g.translate(0, -0.22); glyph(g, "U"); }, up, COMMANDS.U.run, () => {
         const d = TOWERS[t.type]; if (t.lvl > 2) return null;
         return `<h2>Aufwerten auf Stufe ${t.lvl + 2} (U)</h2><p><b class="gold">${up.gold} Gold</b>${up.wood ? ` <b class="good">${up.wood} Holz</b>` : ""}</p>` + (d.dmg ? `<p>Schaden ${fmt(dmgOf(t))} → <b class="good">${fmt(d.dmg * LEVEL_DMG[t.lvl + 1])}</b></p>` : `<p>Angriffstempo +${d.aura[t.lvl] * 100}% → <b class="good">+${d.aura[t.lvl + 1] * 100}%</b></p>`); }));
-      const sc = own && mapNo > 1 && specCost(t);
+      const sc = own && big() && specCost(t);
       if (sc) SPECS[t.type].forEach((o, k) => list.push(cardButton(String(k + 1), o.name, g => { drawTower(g, t.type, 3, -0.6, 0, 0.4); crystal(g, 0.34, 0.3, 0.11, 0.42, SPEC_COL[k], 0.1); }, sc, COMMANDS[k + 1].run, () => `<h2>${o.name} (${k + 1})</h2><p><b class="gold">${sc.gold} Gold</b> <b class="good">${sc.wood} Holz</b></p><p>${o.text}</p><p>Endgültig: Jeder Turm bekommt nur eine der beiden Spezialisierungen.</p>`)));
       if (own && TOWERS[t.type].dmg && t.type !== "klinge") list.push(cardButton("T", "Zielwahl", g => { g.translate(0, -0.22); glyph(g, "T"); }, null, COMMANDS.T.run, () => `<h2>Zielwahl (T)</h2><p>Aktuell: <b>${AIMS[t.aim]}</b>. Wechselt zwischen vorderstem, stärkstem und nächstem Gegner.</p>`));
       if (own) list.push(cardButton("V", "Verkaufen", g => { g.translate(0, -0.22); glyph(g, "V"); }, null, COMMANDS.V.run, () => `<h2>Verkaufen (V)</h2><p>Bringt <b class="gold">${sellValue(t)} Gold</b>, 75% der Baukosten.${t.lvl > 0 ? " Zur Sicherheit zweimal drücken." : ""}</p>`));
@@ -1983,11 +1983,11 @@ function renderInfo() {
     if (mode) h += `<p>${preview && preview.err ? `<span class="bad">${preview.err}</span>` : "Klicke auf ein freies Feld. Rechtsklick beendet das Bauen."}</p>`;
     else if (d.wall) h += `<p>${d.text}</p>`;
   } else {
-    const next = sim.wavesAt(S.wave + 1 > LAST_WAVE && !S.endless ? LAST_WAVE : S.wave + 1), c = sel || next.w;
+    const next = sim.wavesAt(S.wave + 1 > sim.lastWave && !S.endless ? sim.lastWave : S.wave + 1), c = sel || next.w;
     if (sel) h = `<h2>${c.name}</h2>` + row("Leben", `<b>${fmt(Math.max(0, c.hp))}</b> / ${fmt(c.max)}`) + row("Eigenschaften", traits(c).join(", ")) + row("Kopfgeld", c.gold + " Gold");
     else {
       const { escort, trial } = next, best = Object.keys(VERSUS).filter(a => a !== "chaos" && VERSUS[a][c.armor] > 1 && !(c.immune && a === "magie") && !(c.fly && a === "belag")).map(a => ATTACK[a]);
-      h = `<h2>${S.timer !== null ? "Als Nächstes" : "Danach"}: ${c.name}</h2>` + row("Eigenschaften", traits(c).join(", ")) + row("Leben je Gegner", fmt(c.hp)) + (trial ? row("Prüfung", `<b class="gold">${TRIALS[trial].name}</b> ${S.vote ? "liegt vorn" : ""} (${TRIALS[trial].bad})`) : "") + (mapNo > 1 ? row("Deine Portale", `${c.boss ? 1 : Math.round(c.count * c.many)}× ${c.name} und ${Math.max(1, Math.round(escort.count * SIDE * escort.many))}× ${escort.name} <span class="k">(${traits(escort).join(", ")})</span>`) : "") +
+      h = `<h2>${S.timer !== null ? "Als Nächstes" : "Danach"}: ${c.name}</h2>` + row("Eigenschaften", traits(c).join(", ")) + row("Leben je Gegner", fmt(c.hp)) + (trial ? row("Prüfung", `<b class="gold">${TRIALS[trial].name}</b> ${S.vote ? "liegt vorn" : ""} (${TRIALS[trial].bad})`) : "") + (big() ? row("Deine Portale", `${c.boss ? 1 : Math.round(c.count * c.many)}× ${c.name} und ${Math.max(1, Math.round(escort.count * SIDE * escort.many))}× ${escort.name} <span class="k">(${traits(escort).join(", ")})</span>`) : "") +
         row("Empfindlich gegen", best.length ? `<span class="good">${best.join(", ")}</span>` : c.armor === "held" ? "Normal und Chaos" : "Normal, Chaos") +
         `<p>${S.towers.length < 6 ? "Türme sind Mauern: Verlängere mit ihnen den gepunkteten Weg. Flieger ignorieren das Labyrinth." : `Klicke auf Türme oder Gegner, um ihre Werte zu sehen. ${big() ? "Mit Umschalt und gedrückter linker Maustaste" : "Mit gedrückter Maustaste"} markierst du mehrere Türme, mit Doppelklick alle eigenen derselben ${coop() ? "Art, Stufe und Spezialisierung" : "Art und Stufe"}.`}</p>`;
     }
@@ -2001,14 +2001,14 @@ function ui() {
   if (sel && (isTower(sel) ? !S.towers.includes(sel) : sel.dead)) sel = null;
   renderPlayers(); renderDock();
   $("rGold").textContent = mine().gold; $("rWood").textContent = mine().wood; $("rLives").textContent = S.lives;
-  $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${LAST_WAVE}`;
+  $("rWave").textContent = S.endless ? `${S.wave} (endlos)` : `${S.wave} / ${sim.lastWave}`;
   $("bSpeed").textContent = `Tempo ${speed}× (G)`; $("bPause").textContent = paused ? "Weiter (P)" : "Pause (P)"; $("bSound").textContent = $("mSound").textContent = soundLabel();
   $("bGfx").textContent = `Grafik: ${GFX[gfx][0]}${gfx === "auto" && simple ? " (einfach)" : ""}`; $("bGfx").title = GFX[gfx][1];
   const guest = joined && !isHost(); $("bPause").disabled = $("bSpeed").disabled = guest;
   $("bPause").title = guest ? "Pausieren und fortsetzen kann nur der Gastgeber" : ""; $("bSpeed").title = guest ? "Das Tempo bestimmt der Gastgeber" : "";
   $("next").title = joined ? "Die Welle kommt früher, sobald die Mehrheit bereit ist" : "";
   const items = [];
-  for (let n = S.wave + 1; n <= S.wave + 4 && (S.endless || n <= LAST_WAVE); n++) {
+  for (let n = S.wave + 1; n <= S.wave + 4 && (S.endless || n <= sim.lastWave); n++) {
     const { w, trial } = sim.wavesAt(n), li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
     a.textContent = `${n}. ${w.name}`; b.textContent = w.boss ? (w.fly ? "Boss, Luft" : "Boss") : (w.fly ? "Luft, " : "") + ARMOR[w.armor]; if (trial) { a.className = "trial"; li.title = `Prüfung ${TRIALS[trial].name}: ${TRIALS[trial].bad}. ${TRIALS[trial].good}.`; } li.append(a, b); items.push(li);
   }
@@ -2056,17 +2056,17 @@ function mainMenu() {
     <div class="row"><button type="button" data-act="coop">Gemeinsam spielen<small>2 bis ${MAX_PLAYERS} Spieler, eigene Karten und Wellen</small></button></div>`);
 }
 const quitNet = () => { if (net.on) { net.leave(); $("link").hidden = true; } };   // Einzelspiel beendet Rückkehrversuche
-function start(diff) { quitNet(); S = sim.reset(diff); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
+function start(diff, level) { quitNet(); S = sim.reset(diff, 1, { level }); syncMap(); started = true; begin(); say("45 Sekunden Bauzeit. Wähle unten einen Turm."); }
 function begin() { FX = []; DECALS = []; pending = []; mark([]); drag = mode = null; casting = false; if (!coop()) paused = false; cardSig = ""; closeMenu(); sound.play("start"); }
 function finish(won) {
   mode = null; casting = false; sound.play(won ? "win" : "lose");
   if (coop()) { return resultMenu(); }
   store.set("-save", null);
-  const reached = won || S.wave < 1 ? S.wave : S.wave - 1, best = bests();
-  if (reached > (best[S.diff] || 0)) store.set("-bests", { ...best, [S.diff]: reached });
+  const reached = won || S.wave < 1 ? S.wave : S.wave - 1, best = bests(), level = !!sim.map.waves;      // Bestleistung und Endlosmodus gibt es nur im Schnellen Spiel
+  if (!level && reached > (best[S.diff] || 0)) store.set("-bests", { ...best, [S.diff]: reached });
   openMenu(`<h1>${won ? "Sieg!" : "Das Tor ist gefallen"}</h1>
-    <p>${won ? `Der Greiffenkönig ist geschlagen, das Tor steht mit ${S.lives} Leben.` : `Du hast ${reached} ${reached === 1 ? "Welle" : "Wellen"} überstanden.`} ${S.kills} Gegner besiegt.</p>
-    ${won ? `<div class="row"><button type="button" class="main" data-act="endless">Endlos weiterspielen<small>Die Wellen werden immer stärker</small></button></div>` : ""}
+    <p>${won ? `${level ? "Alle Wellen sind überstanden" : "Der Greiffenkönig ist geschlagen"}, das Tor steht mit ${S.lives} Leben.` : `Du hast ${reached} ${reached === 1 ? "Welle" : "Wellen"} überstanden.`} ${S.kills} Gegner besiegt.</p>
+    ${won && !level ? `<div class="row"><button type="button" class="main" data-act="endless">Endlos weiterspielen<small>Die Wellen werden immer stärker</small></button></div>` : ""}
     ${newGame()}`);
 }
 
@@ -2083,7 +2083,7 @@ const net = createNet(sim, {
   snap() {
     S = sim.S; started = false; syncMap();
     const same = sel && (isTower(sel) ? S.towers : S.creeps).find(o => o.id === sel.id);
-    if (!joined) { joined = true; cursors = []; pings = []; begin(); if (!S.tick) { say(mapNo === 1 ? "45 Sekunden Bauzeit. Wähle unten einen Turm." : "Deine Gegner kommen aus zwei Portalen. Rund ums Tor dürfen alle bauen."); if (big()) say("Die Karte verschiebst du mit gedrückter linker Maustaste, am Bildschirmrand oder mit den Pfeiltasten, das Mausrad zoomt."); } }
+    if (!joined) { joined = true; cursors = []; pings = []; begin(); if (!S.tick) { say(!big() ? "45 Sekunden Bauzeit. Wähle unten einen Turm." : "Deine Gegner kommen aus zwei Portalen. Rund ums Tor dürfen alle bauen."); if (big()) say("Die Karte verschiebst du mit gedrückter linker Maustaste, am Bildschirmrand oder mit den Pfeiltasten, das Mausrad zoomt."); } }
     else if (group.length) mark(S.towers.filter(t => group.some(o => o.id === t.id)));
     else sel = same || null;
     if (S.over) resultMenu(); else if (menuView === "result") closeMenu();
@@ -2176,7 +2176,7 @@ $("sheet").onclick = e => {
   if (MENU[b.dataset.act]) return MENU[b.dataset.act](b);
   if (b.dataset.rdiff) return net.send({ m: "diff", diff: b.dataset.rdiff });
   if (b.dataset.diff) chooseDiff(b);
-  else if (b.dataset.act === "load") { const d = savedGame(); if (!d) return mainMenu(); quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== MAP_VERSION) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
+  else if (b.dataset.act === "load") { const d = savedGame(); if (!d) return mainMenu(); quitNet(); S = sim.loadData(d); syncMap(); started = true; begin(); if (d.map !== mapVersion(d.level)) say("Neue Karte: Deine Türme wurden voll erstattet. Du hast 45 Sekunden zum Neubau.", "gold"); }
   else if (b.dataset.act === "resume") closeMenu();
   else if (b.dataset.act === "endless") act({ c: "endless" });
 };

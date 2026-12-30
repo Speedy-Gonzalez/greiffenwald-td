@@ -125,6 +125,18 @@ Nach Änderungen an Spieldateien den Server neu starten.
 Die Pläne stehen als Text in `sim.js` (`MAPS`, Einzelkarte: `SOLO_LAND` und `SOLO_POINTS`). Darstellung und Server richten sich danach, die Regeln für Änderungen stehen dort im Kommentar. Farben je Karte: `THEMES` in `index.html`. Gegnerstärke: `hp`, Gold: `gold`, Größe der Begleitwellen: `SIDE`, ihre Gegner: `ESCORTS`. Von den Koop-Karten steht nur die linke Hälfte oder das Viertel oben links da, `mirror()` spiegelt den Rest. Zauber: `SPELLS` und `SPELL_CD`, Prüfungen: `TRIALS`. Welche Karte zu wie vielen Spielern gehört, entscheidet `mapFor()`, die Zahl der Leben `livesFor()`.
 Nach Änderungen `SIM_VERSION` erhöhen, bei der Einzelkarte auch `MAP_VERSION`; ältere Spielstände bekommen ihre Türme dann erstattet.
 
+## Level
+Die Level der geplanten Kampagne stehen als reine Daten in `LEVELS` in `sim.js`. Noch ist dort keines eingetragen, und im Menü gibt es sie noch nicht. Ein Level ist eine Karte wie in `MAPS` für einen Spieler, dazu kommen:
+
+| Feld | Bedeutung |
+|---|---|
+| `start` | Gold, Holz und Leben zu Beginn |
+| `waves` | je Welle Gegnerart (Nummer in `WAVES`) und Stärke (so stark wie diese Welle im normalen Einzelspiel) |
+| `towers` | erlaubte Türme, andere lehnt die Simulation ab |
+| `version` | erhöhen, wenn sich `points` oder `land` ändern; ältere Spielstände bekommen ihre Türme dann erstattet |
+
+Die Gegnerstärke insgesamt regelt `hp`. Nach der letzten Welle ist ein Level gewonnen, einen Endlosmodus gibt es dort nicht. `sim.reset("normal", 1, { level: "name" })` startet eines. Ein Beispiel steht in `test/level.json`, die Tests prüfen Karte und Wege jedes Levels.
+
 ## Balancing messen
 `npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Im Koop zaubern die Bots und lehnen Prüfungen ab. `--zauber ohne,gemischt,meteor` und `--pruefung nie,eile,fell,horde` spielen dieselben Partien mit verschiedenen Einstellungen und stellen sie gegenüber. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.
 Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich vor und nach einer Änderung, nicht die Siegquote für sich.
@@ -132,7 +144,7 @@ Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich 
 ## Aufbau
 | Datei | Inhalt |
 |---|---|
-| `sim.js` | Spieldaten, Balancing und Simulation, gleich in Browser und Server. Karten und Gegnerstärke je Spielerzahl: `MAPS` |
+| `sim.js` | Spieldaten, Balancing und Simulation, gleich in Browser und Server. Karten und Gegnerstärke je Spielerzahl: `MAPS`, Level: `LEVELS` |
 | `net.js` | Verbindung des Browsers zum Server |
 | `sound.js` | Geräusche (`SOUNDS`) und Menümusik (`bar`), berechnet ohne Audiodateien |
 | `server.js` | Räume, Prüfung der Aktionen, Takt |

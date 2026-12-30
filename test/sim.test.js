@@ -1,6 +1,6 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
-const { createSim, TOWERS, TYPES, MAPS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo, mapFor, livesFor, quorum, DIFFS, MAX_PLAYERS, SPELLS, SPELL_CD, TRIALS, meteorDmg, rainGold } = require("../sim.js"), H = 14;
+const { createSim, TOWERS, TYPES, MAPS, LEVELS, MAP_VERSION, validSave, SPECS, FORMS, waveInfo, escortInfo, mapFor, livesFor, quorum, DIFFS, MAX_PLAYERS, SPELLS, SPELL_CD, TRIALS, meteorDmg, rainGold } = require("../sim.js"), H = 14;
 
 // Reproduzierbarer Zufall für die Testspieler
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
@@ -351,3 +351,69 @@ test("Spielstand prüfen: ungültige werden erkannt, alte Karten bleiben gültig
   const s = createSim(); s.reset("normal"); s.S.players[0].gold = 1e5;                       // was gebaut werden darf, muss auch geladen werden
   for (let y = 0; y < land.length; y++) for (let x = 0; x < land[0].length; x++) if (!s.checkBuild(0, "wall", x, y).err) assert.ok(validSave(at(x, y)), `${x},${y}`);
 });
+
+/* ---- Level ---- */
+LEVELS.probe = require("./level.json");            // gibt es nur in den Tests
+const inLevel = () => { const s = createSim(); s.reset("normal", 1, { level: "probe" }); return s; };
+const call = s => assert.equal(s.apply(0, { c: "ready", v: true }), null), run = (s, stop) => { for (let i = 0; i < 60 * 600 && !stop(); i++) s.step(); assert.ok(stop(), "hängt fest"); };
+
+for (const id of Object.keys(LEVELS)) test(`Level ${id}: Karte, Wellen und Türme`, () => {
+  const m = LEVELS[id], { land, lanes, start, waves, towers } = m, W = land[0].length, H = land.length, s = createSim(); s.reset("normal", 1, { level: id });
+  assert.ok(isNaN(id)); assert.deepEqual(JSON.parse(JSON.stringify(m)), m, "reine Daten"); assert.ok(Number.isInteger(m.version) && m.hp > 0 && m.gold > 0);
+  assert.ok([start.gold, start.wood].every(v => Number.isInteger(v) && v >= 0) && start.lives > 0); assert.ok(towers.length && towers.every(t => TYPES.includes(t)));
+  assert.ok(waves.length); for (const [kind, strength = 1] of waves) assert.ok(kind >= 1 && kind <= 30 && strength >= 1);
+  const rivers = l => (l.match(/[~=]+/g) || []).length;
+  for (const l of land) { assert.equal(l.length, W); assert.match(l, /^[.~=otr]+$/); assert.equal(rivers(l), rivers(land[0])); }
+  lanes.forEach(({ owner, side, points }, k) => {
+    assert.equal(owner, 0); assert.equal(side, false); assert.equal(String(points.at(-1)), String(lanes[0].points.at(-1))); for (const [x, y] of points) assert.equal(land[y][x], ".");
+    const way = s.route(s.fields, k); assert.ok(way.length, "Tor nicht erreichbar"); let leg = -1;
+    for (const [x, y] of way) {                    // ohne Türme folgt der Weg dem gemalten Pfad
+      if (leg < points.length - 2 && x === points[leg + 1][0] && y === points[leg + 1][1]) leg++;
+      const [ax, ay] = points[leg], [bx, by] = points[leg + 1], dx = bx - ax, dy = by - ay;
+      assert.ok(!s.isSolid(x, y)); assert.ok(Math.abs((x - ax) * dy - (y - ay) * dx) / Math.sqrt(dx * dx + dy * dy) <= (x === W - 2 ? 0.75 : 0.5), `Bahn ${k}, Feld ${x},${y}`);
+    }
+    assert.equal(leg, points.length - 2);
+  });
+});
+
+test("Level: eigene Karte, Startwerte und Wellen, gewonnen nach der letzten, kein Endlosmodus", () => {
+  const s = inLevel(), { S } = s; assert.equal(s.map, LEVELS.probe); assert.equal(s.lastWave, 4);
+  assert.deepEqual([S.players[0].gold, S.players[0].wood, S.lives], [90, 1, 5]);
+  assert.deepEqual([1, 2, 3, 4].map(n => s.wavesAt(n).w.name), ["Waldwichte", "Graupelzwölfe", "Flederratten", "Ogerhäuptling"]); assert.deepEqual([1, 2, 3, 4].map(n => s.wavesAt(n).w.n), [1, 2, 3, 4]);
+  assert.equal(s.wavesAt(2).w.hp, Math.round(waveInfo(1, 2).hp * 0.5)); assert.equal(s.wavesAt(4).w.hp, Math.round(waveInfo(3, 5).hp * 0.5)); assert.equal(s.wavesAt(1).escort, null);
+  for (let n = 1; n <= 4; n++) {
+    call(s); assert.equal(S.wave, n); assert.equal(S.vote, null); assert.equal(S.spawn.length, 1);
+    run(s, () => { for (const c of S.creeps) c.hp = Math.min(c.hp, 0); for (const c of [...S.creeps]) { c.dotT = 1; c.dots = 1; } return S.over || S.timer !== null; });      // Gift erledigt alle sofort
+  }
+  assert.ok(S.over && S.won); assert.equal(S.players[0].wood, 2, "Holz vom Boss");
+  assert.match(s.apply(0, { c: "endless" }), /Schluss/); assert.ok(S.over);
+});
+
+test("Level: verloren, wenn die Leben aufgebraucht sind", () => {
+  const s = inLevel(); call(s); run(s, () => s.S.over); assert.equal(s.S.won, false); assert.equal(s.S.wave, 1); assert.match(s.apply(0, { c: "endless" }), /Sieg/);
+});
+
+test("Level: nur erlaubte Türme, Regeln wie allein; danach ist das Schnelle Spiel unverändert", () => {
+  const s = inLevel(), me = s.S.players[0]; me.gold = 1e5; me.wood = 99;
+  for (const t of TYPES) { const e = s.apply(0, { c: "build", t, x: 6, y: 5 }); if (["pfeil", "wall"].includes(t)) { assert.equal(e, null, t); s.apply(0, { c: "sell", id: s.S.towers[0].id }); } else { assert.match(e, /in diesem Level nicht verfügbar/, t); assert.equal(s.S.towers.length, 0); } }
+  assert.equal(s.apply(0, { c: "build", t: "pfeil", x: 6, y: 5 }), null); const { id } = s.S.towers[0]; for (let i = 0; i < 3; i++) assert.equal(s.apply(0, { c: "up", id }), null);
+  assert.match(s.apply(0, { c: "spec", id, k: 0 }), /nur im Koop/); assert.match(s.apply(0, { c: "cast", x: 5, y: 5 }), /nur im Koop/);
+  assert.throws(() => s.reset("normal", 2, { level: "probe" })); for (const level of ["fehlt", "constructor", "1"]) assert.throws(() => s.reset("normal", 1, { level }));
+  s.reset("schwer"); const f = createSim(); f.reset("schwer"); assert.equal(s.hash(), f.hash()); assert.deepEqual(s.snapshot(), f.snapshot()); assert.equal(s.lastWave, 30); assert.equal(s.map, MAPS[1]);
+  assert.equal(s.apply(0, { c: "build", t: "klinge", x: 4, y: 4 }), null);
+});
+
+test("Level: Spielstand laden und übertragen, ungültige werden erkannt, alte Stände des Schnellen Spiels gelten weiter", () => {
+  const s = inLevel(); s.apply(0, { c: "build", t: "pfeil", x: 6, y: 5 }); call(s); run(s, () => { for (const c of S(s).creeps) { c.hp = 0; c.dotT = c.dots = 1; } return S(s).timer !== null; });
+  const d = JSON.parse(JSON.stringify(s.saveData())); assert.deepEqual([d.level, d.map, d.wave], ["probe", 1, 1]); assert.ok(validSave(d));
+  const l = createSim(); l.loadData(d); assert.deepEqual(l.saveData(), d); assert.equal(l.map, LEVELS.probe); assert.equal(l.lastWave, 4); assert.equal(l.S.towers.length, 1);
+  call(s); for (let i = 0; i < 200; i++) s.step(); const o = createSim(); o.restore(JSON.parse(JSON.stringify(s.snapshot()))); for (let i = 0; i < 300; i++) { s.step(); o.step(); } assert.equal(o.hash(), s.hash()); assert.ok(s.S.creeps.length);
+  for (const x of [{ level: "fehlt" }, { level: "constructor" }, { level: 1 }, { level: null }, { level: ["probe"] }, { wave: 4 }, { endless: true }, { diff: "schwer" }, { towers: [["klinge", 6, 5, 0, 0, 20, "first"]] }, { towers: [["pfeil", 3, 3, 0, 0, 15, "first"]] }, { towers: [["pfeil", 20, 5, 0, 0, 15, "first"]] }])
+    assert.ok(!validSave({ ...d, ...x }), JSON.stringify(x));
+  const old = { ...d, map: 0, towers: [["klinge", 3, 3, 3, 0, 100, "first"]] }; assert.ok(validSave(old));                  // Karte des Levels geändert: erstatten
+  l.loadData(old); assert.deepEqual([l.S.towers.length, l.S.players[0].gold, l.S.players[0].wood, l.S.timer], [0, d.gold + 100, d.wood + 1, 45]);
+  // Format der Stände vor den Leveln
+  const quick = { map: 2, diff: "leicht", gold: 50, wood: 1, lives: 9, wave: 12, endless: false, kills: 99, towers: [["pfeil", 4, 4, 1, 3, 38, "first"]] };
+  assert.ok(validSave(quick)); l.loadData(quick); assert.deepEqual(l.saveData(), quick); assert.equal(l.map, MAPS[1]);
+});
+const S = s => s.S;
