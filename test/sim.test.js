@@ -379,7 +379,8 @@ for (const id of Object.keys(LEVELS)) test(`Level ${id}: Karte, Wellen und Türm
 });
 
 test("Kampagne: Kein Level nimmt einen Turm wieder weg, jedes hat Namen und Geschichte", () => {
-  assert.ok(CAMPAIGN.length >= 2); assert.equal(new Set(CAMPAIGN.map(k => LEVELS[k].name)).size, CAMPAIGN.length);
+  assert.equal(CAMPAIGN.length, 6); assert.deepEqual(CAMPAIGN.map(k => LEVELS[k].chapter), [1, 1, 1, 2, 2, 2]);
+  assert.deepEqual(CAMPAIGN.map((k, i) => LEVELS[k].towers.filter(t => !i || !LEVELS[CAMPAIGN[i - 1]].towers.includes(t))), [["pfeil", "wall"], ["klinge"], [], ["kanone"], ["frost"], ["gift"]]); assert.equal(new Set(CAMPAIGN.map(k => LEVELS[k].name)).size, CAMPAIGN.length);
   CAMPAIGN.forEach((k, i) => { assert.ok(LEVELS[k].name && LEVELS[k].text.length > 40, k); if (i) for (const t of LEVELS[CAMPAIGN[i - 1]].towers) assert.ok(LEVELS[k].towers.includes(t), `${k}: ${t} fehlt`); });
 });
 

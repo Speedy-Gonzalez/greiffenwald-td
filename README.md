@@ -9,7 +9,7 @@ Im Menü gibt es zwei Spielarten:
 
 - **Schnelles Spiel:** eine Karte mit 30 Wellen in drei Schwierigkeiten, alle Türme von Anfang an, nach dem Sieg endlos weiter.
 - **Kampagne:** kurze Level mit eigener Karte, ausgewählt auf einer Levelkarte (Maus oder Pfeiltasten und Eingabe). Ein Sieg öffnet das nächste Level und damit oft einen neuen Turm. Gesperrte Türme zeigt das Baumenü mit einem Schloss. Gewonnene Level lassen sich wiederholen, mit den Türmen dieses Levels.
-  Je Level gibt es bis zu drei **Sterne**: für den Sieg, für wenige verlorene Leben und für ein besonderes Ziel, etwa „ohne Klingenturm“ oder „höchstens 6 Türme zugleich“. Stern 2 und 3 lassen sich in verschiedenen Versuchen holen, brauchen aber jeweils einen Sieg. Ein verfehltes Ziel bleibt für den Versuch verfehlt, auch wenn man den Turm wieder verkauft. Sterne gehen nie verloren und machen nicht stärker. Bisher gibt es zwei Level als Entwurf.
+  Je Level gibt es bis zu drei **Sterne**: für den Sieg, für wenige verlorene Leben und für ein besonderes Ziel, etwa „ohne Klingenturm“ oder „höchstens 6 Türme zugleich“. Stern 2 und 3 lassen sich in verschiedenen Versuchen holen, brauchen aber jeweils einen Sieg. Ein verfehltes Ziel bleibt für den Versuch verfehlt, auch wenn man den Turm wieder verkauft. Sterne gehen nie verloren und machen nicht stärker. Es gibt zwei Kapitel mit je drei Leveln. Das erste Level zeigt beim ersten Mal Hinweise zu Bauen, Labyrinth und Aufwerten.
 
 Beide haben einen eigenen Spielstand. Gespeichert wird im Browser, in der Kampagne ein angefangenes Level, die gewonnenen Level und die Sterne. Wer die Browserdaten löscht, fängt von vorn an.
 
@@ -138,6 +138,8 @@ Die Level der Kampagne stehen als reine Daten in `LEVELS` in `sim.js`, in der Re
 
 | Feld | Bedeutung |
 |---|---|
+| `chapter` | Nummer des Kapitels |
+| `hints` | `true`: beim ersten Spielen Hinweise zur Bedienung zeigen (`HINTS` in `index.html`) |
 | `text` | Geschichte für die Levelkarte, zwei oder drei Sätze |
 | `start` | Gold, Holz und Leben zu Beginn |
 | `waves` | je Welle Gegnerart (Nummer in `WAVES`) und Stärke (so stark wie diese Welle im normalen Einzelspiel) |
@@ -150,7 +152,7 @@ Die Gegnerstärke insgesamt regelt `hp`. Nach der letzten Welle ist ein Level ge
 ## Balancing messen
 `npm run balance` lässt künstliche Spieler (Bots) mit 1 bis 12 Spielern auf allen Stufen spielen und zeigt, wie weit sie kommen, welche Wellen Leben kosten und wie sich das Kopfgeld im Koop verteilt. Auswahl zum Beispiel mit `npm run balance -- --spieler 1 --stufe normal --bot passend,ohne-frost --partien 10` oder `--spieler 4-9`. Der Bot `ein-schwacher` ist ein Team mit einem Anfänger. Im Koop zaubern die Bots und lehnen Prüfungen ab. `--zauber ohne,gemischt,meteor` und `--pruefung nie,eile,fell,horde` spielen dieselben Partien mit verschiedenen Einstellungen und stellen sie gegenüber. Große Runden rechnen lange: eine Partie zu zwölft mehrere Minuten je Kern.
 
-Level der Kampagne misst `npm run balance -- --level 1-6` (auch einzeln, nach Schlüssel wie `raeuberfurt` oder mit `alle`). Die Bots bauen dort nur die Türme, die das Level erlaubt. Je Level zeigt die Ausgabe Siegquote, verlorene Leben und die Wellen, in denen sie verloren gingen. Ohne `--bot` spielen `passend`, `früh`, `zufall` und je Turm des Levels einer, der auf ihn verzichtet. Dazu passen `--partien` und `--json`, nicht aber Spielerzahl, Stufe, Zauber und Prüfung.
+Level der Kampagne misst `npm run balance -- --level 1-6` (auch einzeln, nach Schlüssel wie `raeuberfurt` oder mit `alle`). Die Bots bauen dort nur die Türme, die das Level erlaubt. Je Level zeigt die Ausgabe Siegquote, verlorene Leben, wie oft Stern 2 und 3 gelingen und die Wellen, in denen Leben verloren gingen. Ohne `--bot` spielen `passend`, `ziel` (spielt auf Stern 3), `früh`, `zufall` und je Turm des Levels einer, der auf ihn verzichtet. Dazu passen `--partien` und `--json`, nicht aber Spielerzahl, Stufe, Zauber und Prüfung.
 
 Bots spielen schlechter als geübte Menschen. Aussagekräftig ist der Vergleich vor und nach einer Änderung, nicht die Siegquote für sich.
 
