@@ -127,7 +127,7 @@ test("Zauber: Wahl in der Lobby, wandert beim Tauschen mit, Server prüft Ziel u
 });
 
 test("Abstimmung über eine Prüfung: gleiche Auswahl für alle, bleibt nach Rückkehr richtig", async () => {
-  const x = await setup(3), { cs, room } = x; await go(x); room.sim.S.wave = 4; room.sim.S.lives = 1e6; cs.forEach(c => c.net.send({ m: "sync" })); await until(() => cs.every(c => c.sim.S.wave === 4), "Abgleich");
+  const x = await setup(3), { cs, room } = x; await go(x); room.sim.S.wave = 4; room.sim.S.lives = 1e6; cs.forEach(c => c.net.send({ m: "sync" })); await until(() => cs.every(c => c.sim.S.wave === 4), "Abgleich"); for (const c of cs) c.net.desyncs = 0;   // der Eingriff selbst ist eine Abweichung
   for (const c of cs.slice(0, 2)) c.net.cmd({ c: "ready", v: true }); await until(() => cs.every(c => c.sim.S.vote), "Abstimmung");
   const { offer } = room.sim.S.vote; for (const c of cs) assert.deepEqual(c.sim.S.vote.offer, offer);
   cs[0].net.cmd({ c: "vote", k: 1 }); cs[1].net.cmd({ c: "vote", k: 2 }); await until(() => cs.every(c => c.sim.S.players[1].vote === 2), "Stimmen"); cs[1].net.cmd({ c: "vote", k: 1 }); await until(() => cs.every(c => c.sim.S.players[1].vote === 1), "umentschieden");
