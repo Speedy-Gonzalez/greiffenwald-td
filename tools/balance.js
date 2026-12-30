@@ -5,11 +5,12 @@
      npm run balance -- --bot passend,nur-pfeil --partien 10
      npm run balance -- --spieler 4 --bot passend --zauber ohne,gemischt    mit und ohne Zauber im Vergleich
      npm run balance -- --spieler 4 --bot passend --pruefung nie,eile,horde  Prüfungen im Vergleich
+     npm run balance -- --level 1-6                    Level der Kampagne, nach Nummer oder Schlüssel; „alle“ für alle
      npm run balance -- --json ergebnis.json           Rohdaten dazu
    Gleiche Einstellungen liefern gleiche Ergebnisse. Bots spielen schlechter als geübte Menschen:
    Aussagekräftig ist der Vergleich zwischen ihnen, nicht die Siegquote für sich. */
 const { Worker, isMainThread, parentPort } = require("node:worker_threads"), os = require("node:os"), fs = require("node:fs");
-const { MAX_PLAYERS, mapFor, livesFor, MAPS, LAST_WAVE, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, waveInfo, escortInfo, upCost, specCost, FORMS, SPECS, SPELLS, TRIALS, meteorDmg, createSim } = require("../sim.js");
+const { MAX_PLAYERS, mapFor, livesFor, MAPS, LEVELS, VERSUS, LEVEL_DMG, TOWERS, TYPES, DIFFS, waveInfo, escortInfo, upCost, specCost, FORMS, SPECS, SPELLS, TRIALS, meteorDmg, createSim } = require("../sim.js");
 
 const SINGLE = ["pfeil", "klinge", "kanone", "frost", "gift", "blitz"];
 /* allow: erlaubte Türme. random: baut wahllos am Weg, wie ein Anfänger. early: ruft Wellen sofort. weak: Der erste Spieler baut wahllos, die übrigen spielen wie „passend“ */
@@ -29,6 +30,7 @@ function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) /
 const near = (x, y, a, b) => Math.sqrt((x - a) ** 2 + (y - b) ** 2);
 
 function createBot(sim, p, cfg, r, { casts, votes, luck }) {
+  const allow = cfg.allow.filter(t => !sim.map.towers || sim.map.towers.includes(t));      // im Level nur, was es dort gibt
   const { land } = sim.map, lanes = sim.lanes, W = land[0].length, H = land.length;
   const weight = lanes.map(l => l.owner === p ? 1 : 0), coop = lanes.length > 1;
   const ways = lanes.map((_, k) => k).filter(k => weight[k]);
@@ -77,7 +79,7 @@ function createBot(sim, p, cfg, r, { casts, votes, luck }) {
   function think() {
     look();
     const S = sim.S, me = S.players[p], own = mine(), waves = [];
-    for (let n = Math.max(1, S.wave + (S.timer === null ? 0 : 1)); n <= Math.min(LAST_WAVE, S.wave + 5); n++) for (const k of ways) { const w = lanes[k].side ? escortInfo(n) : waveInfo(n); waves.push({ ...w, lane: k, after: n - S.wave, count: w.boss ? 1 : w.count * lanes[k].share }); }
+    for (let n = Math.max(1, S.wave + (S.timer === null ? 0 : 1)); n <= Math.min(sim.lastWave, S.wave + 5); n++) for (const k of ways) { const w = lanes[k].side ? escortInfo(n) : sim.waveOf(n); waves.push({ ...w, lane: k, after: n - S.wave, count: w.boss ? 1 : w.count * lanes[k].share }); }
     const have = waves.map(w => own.reduce((n, t) => n + damage(t.type, t.lvl, t.x, t.y, w, t.spec) * (1 + (t.haste || 0)), 0));
     const need = waves.map(w => w.hp * w.count * S.hpMul * DIFFS[S.diff].hp);
     const gain = add => waves.reduce((n, w, i) => n + Math.log1p(add(w, i) / (have[i] + need[i] * 0.3)) * 0.9 ** w.after, 0);
@@ -95,7 +97,7 @@ function createBot(sim, p, cfg, r, { casts, votes, luck }) {
     const list = spots(24);
     // Umweg: verlängert die Zeit unter Beschuss für alle Bodengegner. Nur die aussichtsreichsten Plätze prüfen, das ist teuer
     const detour = new Map(), checked = (type, s) => { const k = String(s); if (!detour.has(k)) { const c = allowed(type, ...s); detour.set(k, c && (sim.S.grid[s[1] * W + s[0]] ? 0 : Math.max(0, sim.lengthWithout(ways, s[1] * W + s[0]) / length - 1))); } return detour.get(k); };
-    for (const type of cfg.allow) {
+    for (const type of allow) {
       const d = TOWERS[type]; if ((d.wood || 0) > me.wood) continue;
       const rough = s => type === "wall" ? r() : type === "trommel" ? own.filter(t => near(...s, t.x, t.y) <= d.range).length : coverAll(...s, d.range);
       for (const [s] of list.map(s => [s, rough(s)]).sort((a, b) => b[1] - a[1]).slice(0, type === "wall" ? 10 : 4)) {
@@ -109,7 +111,7 @@ function createBot(sim, p, cfg, r, { casts, votes, luck }) {
     look();
     const own = mine();
     if (own.length && r() < 0.4) { const t = own[Math.floor(r() * own.length)], c = upCost(t); if (c && c.wood <= sim.S.players[p].wood) return { gold: c.gold, cmd: { c: "up", id: t.id } }; }
-    const type = cfg.allow[Math.floor(r() * cfg.allow.length)], s = spots(1)[0];
+    const type = allow[Math.floor(r() * allow.length)], s = spots(1)[0];
     return s && (TOWERS[type].wood || 0) <= sim.S.players[p].wood && allowed(type, ...s) ? { gold: TOWERS[type].gold, cmd: { c: "build", t: type, x: s[0], y: s[1] } } : null;
   }
   // Zaubern, sobald es sich lohnt. Ziele sind Felder mit Gegnern oder eigene Türme, auch in fremden Gebieten
@@ -146,7 +148,8 @@ function createBot(sim, p, cfg, r, { casts, votes, luck }) {
 }
 
 /* ============================ Eine Partie ============================ */
-function play({ players, diff, bot, seed, zauber = "gemischt", pruefung = "nie" }) {
+// level: Schlüssel in LEVELS, dann mit players 1 und diff „normal“
+function play({ players, diff, bot, seed, zauber = "gemischt", pruefung = "nie", level }) {
   const cfg = BOTS[bot], lost = {}, bounty = Array(players).fill(0), leaks = Array(players).fill(0); let saved = 0; const specs = {}, casts = {}, trials = {};
   const home = c => sim.lanes[c.lane].owner;
   const sim = createSim({
@@ -155,14 +158,14 @@ function play({ players, diff, bot, seed, zauber = "gemischt", pruefung = "nie" 
     cast(p, k) { casts[k] = (casts[k] || 0) + 1; }, voteDone(k) { if (k) trials[k] = (trials[k] || 0) + 1; },
   });
   const r = rng(seed * 7919 + players * 101), all = Object.keys(SPELLS), luck = rng(seed * 6007 + players),
-    S = sim.reset(diff, players, { spells: Array.from({ length: players }, (_, p) => SPELLS[zauber] ? zauber : all[(p + seed) % all.length]), seed: seed * 2654435 }), own = rng(seed * 104729 + players), bots = S.players.map((_, p) => createBot(sim, p, cfg, cfg.weak && !p ? own : r, { casts: zauber, votes: pruefung, luck }));
+    S = sim.reset(diff, players, { spells: Array.from({ length: players }, (_, p) => SPELLS[zauber] ? zauber : all[(p + seed) % all.length]), seed: seed * 2654435, level }), own = rng(seed * 104729 + players), bots = S.players.map((_, p) => createBot(sim, p, cfg, cfg.weak && !p ? own : r, { casts: zauber, votes: pruefung, luck }));
   for (let i = 0; i < 60 * 60 * LIMIT && !S.over; i++) {
     if (i % 30 === 0) { for (const b of bots) b(); if (cfg.early && S.timer !== null && S.wave) S.players.forEach((_, p) => sim.apply(p, { c: "ready", v: true })); }
     sim.step();
   }
   const spent = {}; for (const t of S.towers) spent[t.type] = (spent[t.type] || 0) + t.spent;
   for (const t of S.towers) if (t.spec !== undefined) { const k = SPECS[t.type][t.spec].name; specs[k] = (specs[k] || 0) + 1; }
-  return { players, diff, bot, seed, zauber, pruefung, casts, trials, done: S.over, won: S.won, wave: S.won ? LAST_WAVE : S.wave - 1, lives: S.lives, minutes: S.time / 60, lost, bounty, leaks, saved, spent, specs, towers: S.towers.length, left: S.players.map(q => q.gold) };
+  return { ...(level !== undefined && { level }), players, diff, bot, seed, zauber, pruefung, casts, trials, done: S.over, won: S.won, wave: S.won ? sim.lastWave : S.wave - 1, lives: S.lives, minutes: S.time / 60, lost, bounty, leaks, saved, spent, specs, towers: S.towers.length, left: S.players.map(q => q.gold) };
 }
 
 /* ============================ Auswertung ============================ */
@@ -210,13 +213,50 @@ function report(res, counts, diffs, bots) {
   const open = res.filter(x => !x.done).length; if (open) console.log(`\nAchtung: ${open} Partien nach ${LIMIT} Spielminuten abgebrochen.`);
 }
 
+// Je Level: Siege und verlorene Leben jedes Bots und die Wellen, in denen sie verloren gingen
+function reportLevels(res, levels, bots) {
+  for (const k of levels) {
+    const m = LEVELS[k], here = res.filter(x => x.level === k), { start } = m;
+    console.log(`\nLevel ${levelKeys.indexOf(k) + 1}, ${m.name} (${k}): ${m.waves.length} Wellen, ${start.lives} Leben, ${start.gold} Gold, Gegnerstärke ${String(m.hp).replace(".", ",")}`);
+    table(["Bot", "Siegquote", "überstandene Wellen", "Leben verloren", "höchstens", "Türme", "Minuten"], bots.filter(b => here.some(x => x.bot === b)).map(b => {
+      const g = here.filter(x => x.bot === b), gone = g.map(x => start.lives - x.lives);
+      return [b, pct(mean(g.map(x => +x.won))), one(mean(g.map(x => x.wave))), one(mean(gone)), Math.max(...gone), Math.round(mean(g.map(x => x.towers))), one(mean(g.map(x => x.minutes)))];
+    }));
+    console.log("\n  Wellen, die Leben kosteten (Leben je Partie)");
+    for (const b of bots) {
+      const g = here.filter(x => x.bot === b), sum = {}; if (!g.length) continue;
+      for (const x of g) for (const [w, n] of Object.entries(x.lost)) sum[w] = (sum[w] || 0) + n / g.length;
+      console.log(`  ${b}: ${Object.entries(sum).sort((a, b) => a[0] - b[0]).map(([w, n]) => `${w}. ${waveInfo(1, m.waves[w - 1][0]).name} ${n < 0.1 ? "unter 0,1" : one(n)}`).join(", ") || "keine"}`);
+    }
+  }
+  const open = res.filter(x => !x.done).length; if (open) console.log(`\nAchtung: ${open} Partien nach ${LIMIT} Spielminuten abgebrochen.`);
+}
+const levelKeys = Object.keys(LEVELS);
+// „1-3,raeuberfurt“ -> Schlüssel in der Reihenfolge der Kampagne; null, wenn etwas davon kein Level ist. Bereiche dürfen über das letzte Level hinausgehen
+function pickLevels(text) {
+  if (text === "alle") return levelKeys;
+  const out = new Set();
+  for (const part of text.split(",")) {
+    const [, a, b] = part.match(/^(\d+)-(\d+)$/) || [], list = a ? levelKeys.slice(Math.max(0, a - 1), b) : [/^\d+$/.test(part) ? levelKeys[part - 1] : levelKeys.find(k => k === part)];
+    if (!list.length || list.includes(undefined)) return null;
+    for (const k of list) out.add(k);
+  }
+  return levelKeys.filter(k => out.has(k));
+}
+// Ohne --bot: die allgemeinen Spielweisen und je Turm des Levels einer, der auf ihn verzichtet, sofern noch ein Angriffsturm bleibt
+const botsFor = level => { const { towers } = LEVELS[level]; return ["passend", "früh", "zufall", ...towers.filter(t => towers.some(o => o !== t && TOWERS[o].dmg)).map(t => "ohne-" + t)]; };
+
 async function main() {
-  const { values: o } = require("node:util").parseArgs({ options: { spieler: { type: "string" }, stufe: { type: "string" }, bot: { type: "string" }, zauber: { type: "string", default: "gemischt" }, pruefung: { type: "string", default: "nie" }, partien: { type: "string", default: "4" }, json: { type: "string" } } });
+  const { values: o } = require("node:util").parseArgs({ options: { spieler: { type: "string" }, stufe: { type: "string" }, bot: { type: "string" }, zauber: { type: "string", default: "gemischt" }, pruefung: { type: "string", default: "nie" }, partien: { type: "string", default: "4" }, level: { type: "string" }, json: { type: "string" } } });
+  const levels = o.level === undefined ? null : pickLevels(o.level);
+  if (o.level !== undefined && !levels) { console.error(`Unbekannt bei --level: ${o.level}. Möglich: alle, 1 bis ${levelKeys.length}, ${levelKeys.join(", ")}`); process.exit(1); }
+  if (levels && (o.spieler || o.stufe || o.zauber !== "gemischt" || o.pruefung !== "nie")) { console.error("Level gibt es nur allein und ohne Schwierigkeitsstufe: --level geht nur zusammen mit --bot, --partien und --json."); process.exit(1); }
   const pick = (v, all, what) => { if (!v) return all; const l = v.split(","), bad = l.find(x => !all.includes(x)); if (bad !== undefined) { console.error(`Unbekannt bei --${what}: ${bad}. Möglich: ${all.join(", ")}`); process.exit(1); } return l; };
   const counts = pick(o.spieler && o.spieler.replace(/(\d+)-(\d+)/g, (_, a, b) => Array.from({ length: Math.max(0, Math.min(99, b) - a + 1) }, (_, i) => +a + i).join()), Array.from({ length: MAX_PLAYERS }, (_, i) => String(i + 1)), "spieler").map(Number), diffs = pick(o.stufe, Object.keys(DIFFS), "stufe"), bots = pick(o.bot, Object.keys(BOTS), "bot"), casts = pick(o.zauber, CASTS, "zauber"), votes = pick(o.pruefung, VOTES, "pruefung"), games = Number(o.partien);
   if (!Number.isInteger(games) || games < 1) { console.error("--partien braucht eine ganze Zahl ab 1."); process.exit(1); }
   const jobs = [];
-  for (const players of counts) for (const diff of diffs) for (const bot of bots) if (players === 1 || o.bot || COOP_BOTS.includes(bot)) for (const zauber of players > 1 ? casts : casts.slice(0, 1)) for (const pruefung of players > 1 ? votes : votes.slice(0, 1)) for (let seed = 1; seed <= games; seed++) jobs.push({ players, diff, bot, seed, zauber, pruefung });
+  if (levels) for (const level of levels) for (const bot of o.bot ? bots : botsFor(level)) for (let seed = 1; seed <= games; seed++) jobs.push({ level, players: 1, diff: "normal", bot, seed });
+  else for (const players of counts) for (const diff of diffs) for (const bot of bots) if (players === 1 || o.bot || COOP_BOTS.includes(bot)) for (const zauber of players > 1 ? casts : casts.slice(0, 1)) for (const pruefung of players > 1 ? votes : votes.slice(0, 1)) for (let seed = 1; seed <= games; seed++) jobs.push({ players, diff, bot, seed, zauber, pruefung });
   jobs.sort((a, b) => b.players - a.players);                                // lange Partien zuerst, dann sind alle Kerne bis zum Schluss beschäftigt
   const res = [], n = Math.min(jobs.length, Math.max(1, os.availableParallelism() - 2)), t0 = Date.now(); let next = 0;
   console.log(`${jobs.length} Partien auf ${n} Kernen …`);
@@ -225,10 +265,10 @@ async function main() {
     w.on("message", x => { res.push(x); more(); }); w.on("error", no); more();
   })));
   res.sort((a, b) => a.players - b.players || a.diff.localeCompare(b.diff) || a.bot.localeCompare(b.bot) || a.zauber.localeCompare(b.zauber) || a.pruefung.localeCompare(b.pruefung) || a.seed - b.seed);
-  report(res, counts, diffs, bots);
+  if (levels) reportLevels(res, levels, bots); else report(res, counts, diffs, bots);
   if (o.json) fs.writeFileSync(o.json, JSON.stringify(res));
   console.log(`\nFertig nach ${Math.round((Date.now() - t0) / 1000)} s.`);
 }
 if (!isMainThread) parentPort.on("message", job => parentPort.postMessage(play(job)));
 else if (require.main === module) main();
-module.exports = { play, BOTS };
+module.exports = { play, pickLevels, BOTS };
