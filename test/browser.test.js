@@ -87,6 +87,33 @@ test("Einzelspiel: bauen, aufwerten, Welle, speichern, fortsetzen", { skip }, as
   assert.deepEqual(page.errors, []);
 });
 
+// Das Testlevel gibt es im Spiel nicht: Es wird beim Ausliefern an sim.js angehängt
+test("Level: eigene Karte, Wellenzahl, Vorschau und Gelände, Speichern, Sieg ohne Endlosmodus", { skip }, async t => {
+  const page = await open(t, base), read = f => fs.readFileSync(path.join(__dirname, f), "utf8");
+  await page.route("**/sim.js", r => r.fulfill({ contentType: "text/javascript", body: `${read("../sim.js")}\nLEVELS.probe = ${read("level.json")};` })); await page.reload();
+  await page.evaluate(() => { store.set("-bests", { normal: 2 }); start("normal", "probe"); });
+  const shown = () => page.evaluate(() => { ui(true); return { wave: $("rWave").textContent, list: [...$("waveList").children].map(l => l.firstChild.textContent), size: [W, H], info: $("stats").textContent, gate: String(GATE) }; });
+  let now = await shown(); assert.equal(now.wave, "0 / 4"); assert.deepEqual(now.list, ["1. Waldwichte", "2. Graupelzwölfe", "3. Flederratten", "4. Ogerhäuptling"]); assert.deepEqual([now.size, now.gate], [[16, 10], "15,7"]); assert.match(now.info, /Als Nächstes: Waldwichte/);
+  assert.ok(await page.isHidden("#dock"));
+
+  // Nach einer Größenänderung malt der Hintergrund-Thread das Gelände: dieselbe Karte wie auf der Seite selbst
+  assert.ok(await page.evaluate(() => painters.length > 0)); await page.setViewportSize({ width: 1100, height: 800 }); await page.waitForFunction(() => ground0.w === cv.width && ground0.h === cv.height && ground0.map === "probe" && terrain instanceof ImageBitmap);
+  assert.equal(await page.evaluate(() => {
+    const pixels = c => { const o = document.createElement("canvas"); o.width = ground0.w; o.height = ground0.h; const g = o.getContext("2d"); g.drawImage(c, 0, 0); return g.getImageData(0, 0, o.width, o.height).data; };
+    const a = pixels(terrain), b = pixels(paintTerrain(ground0)); let far = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 8) far++; return far / a.length < 0.01;      // Threads und Seite glätten Kanten etwas verschieden, bei einer falschen Karte wären es viel mehr
+  }), true, "Gelände aus dem Hintergrund-Thread weicht ab");
+
+  await build(page, "Q", "pfeil"); assert.match(await page.evaluate(() => act({ c: "build", t: "klinge", x: 7, y: 5 })), /nicht verfügbar/);
+  const clear = () => page.evaluate(() => { for (let i = 0; i < 60 * 300 && (S.spawn || S.creeps.length) && !S.over; i++) { for (const c of S.creeps) { c.hp = 0; c.dotT = c.dots = 1; } sim.step(); } for (let i = 0; i < 2 && !S.over; i++) sim.step(); return S.timer !== null; });
+  await page.evaluate(() => { paused = true; act({ c: "ready", v: true }); }); assert.ok(await clear());
+  await page.reload(); await page.click('[data-act="load"]'); now = await shown(); assert.equal(now.wave, "1 / 4"); assert.deepEqual(now.size, [16, 10]); assert.equal((await state(page)).towers.length, 1);
+
+  for (let n = 2; n <= 4; n++) { await page.evaluate(() => { paused = true; act({ c: "ready", v: true }); }); await clear(); }
+  assert.match(await page.textContent("#sheet"), /Sieg!.*Alle Wellen sind überstanden/s); assert.equal(await page.locator('[data-act="endless"]').count(), 0); assert.deepEqual(await page.evaluate(() => bests()), { normal: 2 });
+  await page.click('[data-diff="normal"]'); now = await shown(); assert.equal(now.wave, "0 / 30"); assert.deepEqual(now.size, [26, 14]);
+  assert.ok(await page.evaluate(() => painters.length > 0)); assert.deepEqual(page.errors, []);
+});
+
 // Bildschirmpunkt zu Kartenkoordinaten; Klicks genau dorthin
 const clickAt = async (page, x, y) => { const p = await page.evaluate(([x, y]) => { const r = cv.getBoundingClientRect(); return [r.left + (x * view.s + view.ox) / view.dpr, r.top + (y * view.s + view.oy) / view.dpr]; }, [x, y]); await page.mouse.click(...p); };
 const selected = page => page.evaluate(() => !sel ? null : isTower(sel) ? sel.type : "gegner");
